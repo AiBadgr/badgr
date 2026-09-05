@@ -1,0 +1,84 @@
+{
+  "name": "badgr-cli",
+  "version": "1.1.6",
+  "description": "Badgr — run or serve GPU workloads from one command",
+  "type": "module",
+  "bin": {
+    "badgr": "src/badgr.js"
+  },
+  "scripts": {
+    "start": "node src/badgr.js",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@inquirer/prompts": "^8.5.2",
+    "archiver": "^7.0.1",
+    "badgr-shared": "^0.1.2",
+    "chalk": "^5.3.0",
+    "js-yaml": "^4.1.0",
+    "tar": "^7.4.3"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.8"
+  },
+  "engines": {
+    "node": ">=20.10.0"
+  },
+  "homepage": "https://aibadgr.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/michaelmanly/badgr-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/michaelmanly/badgr-cli/issues"
+  },
+  "keywords": [
+    "gpu",
+    "cli",
+    "ai",
+    "compute",
+    "gateway",
+    "openai",
+    "openai-compatible",
+    "workload",
+    "workspace",
+    "llm",
+    "inference",
+    "fine-tuning",
+    "lora",
+    "vllm",
+    "gpu-cloud",
+    "cloud-gpu",
+    "gpu-rental",
+    "on-demand-gpu",
+    "serverless-gpu",
+    "gpu-provisioning",
+    "machine-learning",
+    "deep-learning",
+    "model-serving",
+    "model-training",
+    "training",
+    "huggingface",
+    "cuda",
+    "h100",
+    "a100",
+    "rtx-4090",
+    "coding-agent",
+    "ai-agent",
+    "claude-code",
+    "codex",
+    "playwright",
+    "comfyui",
+    "stable-diffusion",
+    "image-generation",
+    "transcription",
+    "whisper",
+    "embeddings",
+    "slurm",
+    "batch-jobs",
+    "devops",
+    "mlops"
+  ],
+  "license": "Apache-2.0"
+}

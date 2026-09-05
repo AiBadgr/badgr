@@ -1,0 +1,41 @@
+name: Badgr Remote Run
+description: Adapt a GitHub workflow command into an existing Badgr Job with server-enforced cost and runtime limits.
+branding:
+  icon: play-circle
+  color: blue
+inputs:
+  command:
+    description: Command to execute remotely.
+    required: true
+  max-cost:
+    description: Hard maximum job cost in USD.
+    required: true
+  max-runtime:
+    description: Hard maximum runtime in minutes.
+    required: false
+    default: "60"
+  source:
+    description: GitHub repository URL. Defaults to the repository that triggered the workflow.
+    required: false
+  ref:
+    description: Commit SHA or ref. Defaults to the commit that triggered the workflow.
+    required: false
+  github-token:
+    description: GitHub token used to clone private repositories and available to the remote command.
+    required: false
+  wait:
+    description: Wait for completion and stream logs.
+    required: false
+    default: "true"
+outputs:
+  BADGR_JOB_ID:
+    description: Badgr job ID.
+  BADGR_STATUS:
+    description: Final Badgr status, or submitted when wait is false.
+  BADGR_COST:
+    description: Final job cost in USD.
+  BADGR_RUN_URL:
+    description: Badgr evidence and artifact URL.
+runs:
+  using: node20
+  main: index.js

@@ -1,0 +1,11 @@
+{
+  "name": "badgr-run-action",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "GitHub Action that offloads a workflow step to a cost-capped, time-capped Badgr remote job — for Playwright/E2E suites, agent loops, and other heavy CI steps",
+  "homepage": "https://aibadgr.com",
+  "files": ["action.yml", "README.md", "index.js", "contract.js", "runtime.js", "agent-toolkit.js"],
+  "keywords": ["github-action", "remote-execution", "ci-cd", "gpu-runner", "agent-runner", "playwright", "e2e-testing", "test-automation", "cost-capped", "self-hosted-runner-alternative", "continuous-integration", "devops"],
+  "scripts": {"test": "vitest run"},
+  "devDependencies": {"vitest": "^4.1.9"}
+}
