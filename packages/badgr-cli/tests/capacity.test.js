@@ -66,3 +66,78 @@ describe('capacityCommand price cap', () => {
     expect(output).toContain('under $10.00/hr');
   });
 });
+
+describe('capacityCommand machine-spec schema', () => {
+  beforeEach(() => {
+    api.callApi.mockReset();
+  });
+
+  it('sends count to /capacity/suggestions when --count is passed', async () => {
+    api.callApi.mockResolvedValueOnce({ matches: [], alternatives: [] });
+    await capacityCommand(config, ['--gpu', 'H100', '--count', '8'], chalk);
+    expect(urlParams().get('count')).toBe('8');
+  });
+
+  it('sends count to /capacity/auto when --count is passed', async () => {
+    api.callApi.mockResolvedValueOnce({ gpu: 'H100', region: 'US', price: 3.5 });
+    await capacityCommand(config, ['--count', '8'], chalk);
+    expect(urlParams().get('count')).toBe('8');
+  });
+
+  it('does not send count when --count is not passed', async () => {
+    api.callApi.mockResolvedValueOnce({ matches: [], alternatives: [] });
+    await capacityCommand(config, ['--gpu', 'H100'], chalk);
+    expect(urlParams().has('count')).toBe(false);
+  });
+
+  it('prints only the machine-spec fields the match actually reports', async () => {
+    api.callApi.mockResolvedValueOnce({
+      matches: [{
+        gpu: 'H100', region: 'US', price: 3.5,
+        gpu_count: 8, gpu_vram_gb: 80, same_host: true, nvlink: true,
+        cpu_cores: 128, system_ram_gb: 2048, network_up_gbps: 25,
+      }],
+      alternatives: [],
+    });
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await capacityCommand(config, ['--gpu', 'H100'], chalk);
+    const output = logSpy.mock.calls.map((c) => c.join(' ')).join('\n');
+    logSpy.mockRestore();
+    expect(output).toContain('8x GPU');
+    expect(output).toContain('80GB VRAM/GPU');
+    expect(output).toContain('same host');
+    expect(output).toContain('NVLink');
+    expect(output).toContain('128 vCPU');
+    expect(output).toContain('2048GB RAM');
+    expect(output).toContain('25Gbps net');
+  });
+
+  it('prints no spec line when a match reports no machine-spec fields', async () => {
+    api.callApi.mockResolvedValueOnce({
+      matches: [{ gpu: 'H100', region: 'US', price: 3.5 }],
+      alternatives: [],
+    });
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await capacityCommand(config, ['--gpu', 'H100'], chalk);
+    const output = logSpy.mock.calls.map((c) => c.join(' ')).join('\n');
+    logSpy.mockRestore();
+    expect(output).not.toContain('GPU  ·');
+    expect(output).not.toContain('VRAM');
+  });
+
+  it('filters out matches below --min-ram', async () => {
+    api.callApi.mockResolvedValueOnce({
+      matches: [
+        { gpu: 'H100', region: 'US', price: 3.5, system_ram_gb: 64 },
+        { gpu: 'H100', region: 'EU', price: 3.8, system_ram_gb: 512 },
+      ],
+      alternatives: [],
+    });
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await capacityCommand(config, ['--gpu', 'H100', '--min-ram', '256'], chalk);
+    const output = logSpy.mock.calls.map((c) => c.join(' ')).join('\n');
+    logSpy.mockRestore();
+    expect(output).toContain('in EU');
+    expect(output).not.toContain('in US');
+  });
+});

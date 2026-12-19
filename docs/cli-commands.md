@@ -157,6 +157,7 @@ badgr workload run my-job
 | `--region US\|EU\|AU` | — | Region preference |
 | `--max-price <$/hr>` | — | Hard spend cap per GPU-hour |
 | `--max-runtime <min>` | — | Auto-stop after N minutes |
+| `--idempotency-key <key>` | — | Re-submitting the same key returns the existing job instead of starting a second billable run. Different keys create independent jobs. `--name` is naming only and is not an idempotency key |
 | `--max-cost <$>` | — | Auto-stop when total spend hits this amount |
 | `--detach` | off | Return immediately without streaming logs |
 | `--save <name>` | — | Save this run as a named workload after completion |
@@ -193,18 +194,20 @@ matches against, not a request for the cheapest or fastest option.
 
 ---
 
-### `badgr connect <provider>`
+### `badgr provider`
 
 Explicit, standalone credential setup for the bring-your-own-provider workloads (`claude`, `codex`, `opencode`, `commandcode`) — but you don't have to run this yourself first: `badgr launch claude|codex|opencode|commandcode "<task>"` prompts inline for the same credential the moment it's actually needed, if one isn't stored yet (see below). Not needed for `cline` or `playwright`.
 
 ```bash
-badgr connect anthropic              # prompts for the key interactively
-badgr connect anthropic --key sk-... # non-interactive (CI, scripts)
-badgr connect                        # list connected providers (badgr connect list/ls also work)
-badgr connect anthropic --remove     # forget the stored key
+badgr provider add anthropic          # prompts for the key interactively
+badgr provider add anthropic --key sk-... # non-interactive (CI, scripts)
+badgr provider list                  # list connected providers
+badgr provider remove anthropic       # forget the stored key
 ```
 
-Supported providers today: `anthropic` (`ANTHROPIC_API_KEY`), `openai` (`OPENAI_API_KEY`), `commandcode` (`COMMAND_CODE_API_KEY`). Stored in `~/.badgr/credentials.json` with owner-only file permissions (`chmod 600`) — **this is a local file, not the platform's OS keychain** (macOS Keychain / libsecret / Windows Credential Manager); that would need a native module this CLI doesn't depend on yet. `badgr launch claude|codex|opencode|commandcode "<task>"` reads the stored key and injects it as an `--env` var automatically; an explicit `--env ANTHROPIC_API_KEY=...`/`--env OPENAI_API_KEY=...` on the command line always takes precedence over the stored one. The credential value is never printed — CLI output redacts secret-shaped `--env` values whether they came from `badgr connect`, an inline launch-time prompt, or were typed explicitly.
+The legacy `badgr connect <provider>` and `badgr connect list` forms still work. For devices and private compute, see [Badgr Connect](badgr-connect.md).
+
+Supported providers today: `anthropic` (`ANTHROPIC_API_KEY`), `openai` (`OPENAI_API_KEY`), `commandcode` (`COMMAND_CODE_API_KEY`). Stored in `~/.badgr/credentials.json` with owner-only file permissions (`chmod 600`) — **this is a local file, not the platform's OS keychain** (macOS Keychain / libsecret / Windows Credential Manager); that would need a native module this CLI doesn't depend on yet. `badgr launch claude|codex|opencode|commandcode "<task>"` reads the stored key and injects it as an `--env` var automatically; an explicit `--env ANTHROPIC_API_KEY=...`/`--env OPENAI_API_KEY=...` on the command line always takes precedence over the stored one. The credential value is never printed — CLI output redacts secret-shaped `--env` values whether they came from `badgr provider add`, an inline launch-time prompt, or were typed explicitly.
 
 Files: `packages/badgr-cli/src/credentials.js`, `packages/badgr-cli/src/commands/connect.js`.
 
@@ -224,8 +227,9 @@ badgr launch playwright "Test the checkout flow"  # → npx playwright test on b
 ```
 
 - **`cline`** is the Badgr-native default: Badgr mints a short-lived, job-scoped credential pointing at its own OpenAI-compatible coding-model endpoint and injects it into the worker — no Anthropic/OpenAI account required. **Unverified:** the exact Cline CLI invocation (`cline task "<task>"`) is a best-effort guess; there is no network access in this sandbox to confirm the real headless CLI's subcommand/flags, and no existing Cline harness exists in this repo. Confirm before relying on this in production.
-- **`claude`**/**`codex`**/**`opencode`**/**`commandcode`** need the matching credential. If one isn't stored yet and the terminal is interactive, Badgr prompts for it right there (`Enter your Anthropic API key:`), stores it via the same mechanism as `badgr connect`, and continues the same launch — no separate command-then-rerun needed. Non-interactive contexts (CI, no TTY) still hard-fail with `Run: badgr connect <provider>`, since there's no one to prompt.
+- **`claude`**/**`codex`**/**`opencode`**/**`commandcode`** need the matching credential. If one isn't stored yet and the terminal is interactive, Badgr prompts for it right there (`Enter your Anthropic API key:`), stores it via the same mechanism as `badgr provider add`, and continues the same launch — no separate command-then-rerun needed. Non-interactive contexts (CI, no TTY) still hard-fail with `Run: badgr provider add <provider>`, since there's no one to prompt.
 - **`playwright`** needs no credential at all. Its task string (if given) is a display label only — Playwright has no natural-language interface, so unlike the other three, the text does not change what command actually runs; `badgr launch playwright` (no task) is equally valid, and either way `npx playwright test` is what runs. `--artifacts playwright-report`/`--artifacts test-results` are declared automatically so `badgr artifacts <id>` retrieves the report without having to pass them by hand; an explicit `--artifacts <path>` overrides this default rather than adding to it.
+- **`--check <command>` (alias for `--eval-command`/`--eval`) routes the shorthand into the agent Job API** (`POST /v1/jobs`, same path `badgr job` uses) instead of the plain CPU-VM run — tracked with a job_id, check result, and receipt. `--repo`/`--repository <url>` is only meaningful alongside `--check`/`--eval-command` (the Job API path resolves its own repo checkout); passing `--repo` without one of those is rejected before anything is provisioned, with a corrected example shown. `badgr launch claude --check "npm test" --repo https://github.com/org/repo "Fix the checkout bug"`.
 - Only these six names are recognized as shorthand. `npm`, `python`, and anything else still work — just through the explicit form below, which is the advanced escape hatch for everything not in this list.
 - `commandcode` has no `--provider` BYOK lane, unlike `cline`/`codex`/`opencode` — it's a single hosted account (own bundled model catalog), not an OpenAI/Anthropic-compatible endpoint. `badgr launch commandcode --provider ... ` hard-fails before provisioning.
 - **Flags must come before the task, never after.** Once the task text starts (the first token that isn't a recognized Badgr flag), everything from there to the end is sent to the workload verbatim and is never reinterpreted as a flag — this is deliberate, so a task like `"Fix the --output bug"` reaches the agent whole instead of having `--output bug` silently stolen as a Badgr flag. If you put a flag (e.g. `--dry-run`) after the task by mistake, Badgr prints a non-blocking warning but still sends it to the agent as part of the task — put flags first: `badgr launch claude --max-cost 5 "Fix the checkout bug"`.
@@ -278,8 +282,8 @@ Old flow vs new flow:
 
 New features:
 
-- `badgr launch cline|claude|codex|opencode|commandcode "<task>"` shorthand — see the dedicated section above (this list was narrowed to three agents in one pass, dropping `opencode`/`playwright`/`npm`/`python` for lack of a real image, then `opencode` and `commandcode` re-added/added once each had one). Auto-selects image + command, defaults `--max-cost` to $2, and pulls credentials from `badgr connect` (not needed for `cline`).
-- `badgr connect <provider>` — one-time credential storage, see above.
+- `badgr launch cline|claude|codex|opencode|commandcode "<task>"` shorthand — see the dedicated section above (this list was narrowed to three agents in one pass, dropping `opencode`/`playwright`/`npm`/`python` for lack of a real image, then `opencode` and `commandcode` re-added/added once each had one). Auto-selects image + command, defaults `--max-cost` to $2, and pulls credentials from `badgr provider add` (not needed for `cline`).
+- `badgr provider add <provider>` stores an AI provider credential.
 - `badgr launch <source> -- <command>` and the equivalent `--cmd "<command>"` quoted form.
 - Detached by default (`--no-detach` to stream logs and wait instead) — the CPU VM keeps running after the CLI exits.
 - `--gpu` is rejected on `launch` (CPU-only); use `badgr run` for GPU jobs.
@@ -308,6 +312,18 @@ Not yet built (see `docs/badgr-cloud-phase1-2-checklist.md`):
 
 ---
 
+### `badgr launch <app>` and `badgr apps`: pinned open-source apps
+
+```bash
+badgr launch ollama                                   # picks local (free) or Badgr cloud for you
+badgr apps list --available                           # no login, no network
+badgr apps deploy ollama --target local
+badgr apps deploy vllm --target cloud --model Qwen/Qwen2.5-7B-Instruct --max-cost 5
+badgr apps list | info | status | logs | stop | start | down <app-id>
+```
+
+`badgr launch <app>` runs ComfyUI, OpenClaw, Hermes Agent, vLLM, Ollama, OpenHands or Open WebUI on your own Docker engine for free, or on Badgr cloud where the app supports it, when this computer cannot run it (price shown first; no paid switch without a terminal unless `--yes`). `badgr launch` treats the input as an app only when the first word is exactly an app id, no local file or folder has that name, and nothing else follows it. `badgr launch cline|claude|codex|opencode|commandcode|playwright "<task>"`, `badgr launch "<task>"` and `badgr launch <source> -- <command>` are agent and command launches and are unchanged. Cloud targets exist only where hosted Serve can really run the app (`badgr apps info <app>` says why not). Full reference: `docs/badgr-apps.md`.
+
 ### `badgr job <agent> "<instruction>" --check "<command>"`
 
 Submits a bounded coding-agent job via `POST /v1/jobs` (`type: "agent"`) — the same unified Jobs API used for `custom.run`, `model.serve`, and every other job type, just with agent-specific env/cmd building and credential resolution added server-side. Tracked at `/jobs`, with a job_id, status, logs, output, cost, and time — not just a launch label.
@@ -317,7 +333,9 @@ badgr job cline "Run the Chromium tests and tell me what failed" --check "npm ru
 badgr job claude-code "Fix the failing checkout test" --check "npm test" --max-cost 1
 ```
 
-Requires `--check <command>` (aliases: `--eval`, `--eval-command`) — a shell command that verifies success; exit 0 means the job passed. Also accepts `--repo`, `--ref`, `--provider`, `--model`, `--max-cost`, `--max-runtime`, `--dry-run`, `--detach`. `badgr launch <agent> --eval-command <cmd>` hands off into this same path.
+Requires `--check <command>` (aliases: `--eval`, `--eval-command`) — a shell command that verifies success; exit 0 means the job passed. Also accepts `--repo`, `--ref`, `--provider`, `--model`, `--max-cost`, `--max-runtime <seconds>`, `--dry-run`, `--detach`.
+
+**`--max-runtime` is in seconds on `badgr job`** (unlike `badgr run`/`badgr launch`, where it is minutes). The banner prints the limit as `<n>s (<m> min)`, and a value under 60 prints a warning with the minutes-to-seconds conversion (`--max-runtime 15` is 15 seconds; use `900` for 15 minutes). `badgr launch <agent> --check <cmd> [--repo <url>]` (aliases: `--eval`, `--eval-command`) hands off into this same path — `--repo`/`--repository` on the launch shorthand is rejected with an actionable error if `--check`/`--eval-command` isn't also given, since it has no meaning on the plain CPU-VM run path.
 
 ---
 
@@ -392,7 +410,7 @@ API key:      bge_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
   Shown once — copy it now. This key is scoped to this endpoint only.
 ```
 
-Badgr only stores a hash — if you lose it, `badgr restart <id>` relaunches the endpoint keeping the same key (it isn't shown again, since it didn't change), but there's currently no way to rotate to a fresh key without losing access to the old one first.
+Badgr keeps an encrypted copy for you. `badgr key <id>` prints it (from this machine, or from the backend if it was not saved here), `badgr restart <id>` relaunches the endpoint keeping the same key, and `badgr key <id> --rotate` issues a new key by relaunching the service under a new deployment id and tearing the old one down. See `docs/serve-lifecycle.md`.
 
 **Readiness — what "healthy" actually means**
 
@@ -486,12 +504,19 @@ the job is still billing), and the exact `badgr logs <id>` / `badgr down <id>`
 commands. `stuck` appears once a stage's readiness signal (or heartbeat) hasn't
 changed for ~90s, so a silent stall never looks identical to normal progress.
 
-On any terminal outcome — success, failure, a `--max-cost`/`--max-runtime` cap,
-or a lost heartbeat — the closing block always states: the exit code (once
-known), whether teardown succeeded, whether billing stopped, the job/deployment
-ID, and the exact `badgr receipts <id>` command to pull the receipt. On failure
-it also prints `Class:`/`Next:` lines (see the `failure_class`/`next_action`
-fields above).
+On any terminal outcome — success, failure, or a `--max-cost`/`--max-runtime`
+cap — the closing block always states: the exit code (once known), whether
+teardown succeeded, whether billing stopped, the job/deployment ID, and the
+exact `badgr receipts <id>` command to pull the receipt. On failure it also
+prints `Class:`/`Next:` lines (see the `failure_class`/`next_action` fields
+above).
+
+If `badgr run` itself loses its own connection to the API for too long (a
+CLI-side network gap, not a report from the backend), it stops watching but
+never tears the deployment down or reports it as failed — the server-side
+job may still be running fine. Instead it prints a "may still be running"
+notice with the deployment ID and the exact `badgr status`/`badgr
+logs`/`badgr down` commands to check or stop it yourself.
 
 **Using the endpoint with an OpenAI client:**
 
@@ -574,8 +599,23 @@ badgr logs dep-abc123 --follow
 For endpoint deployments, output includes the readiness fields (`endpoint_ready`,
 `health_path`, `last_health_status`, `readiness_reason`) and a `fix_hint` line when
 readiness has stalled or failed. Note: RunPod's API does not expose container
-stdout, so this is inferred from health-check results and provider telemetry
-(pod status, CPU/GPU utilization) rather than a literal log tail.
+stdout, so for cloud-managed providers this is inferred from health-check results
+and provider telemetry (pod status, CPU/GPU utilization) rather than a literal log
+tail — managed-provider finite jobs (`badgr run`) get their real captured
+stdout/stderr appended once the job completes. For a job running on your own
+connected node (`badgr node connect`), real workload stdout/stderr is included
+directly, both while the job is still running and after it finishes — no
+`--output` flag required.
+
+If `badgr serve` failed to provision, `badgr logs <id>` also includes a
+"Could not start endpoint" block: one normalized, customer-safe reason per
+route actually attempted (`capacity_unavailable`, `quota_unavailable`,
+`compatibility_failed`, `provisioning_failed`, `runtime_failed`,
+`startup_timeout`) plus an aggregate result (e.g. `CAPACITY_EXHAUSTED` when
+every attempt was capacity/quota-related), attempt count, spend, and
+teardown state — never a provider/vendor name, instance type, offer ID, or
+other internal routing detail. `badgr serve`'s own immediate failure output
+shows the same block right away, without needing a separate `badgr logs` call.
 
 ---
 
@@ -586,6 +626,8 @@ Stop a deployment and end billing immediately.
 ```bash
 badgr down dep-abc123
 ```
+
+An agent job id (`job_*`) is cancelled through the Jobs API (`POST /v1/jobs/{id}/cancel`), which tears the job's compute down and settles credits: `badgr down job_abc123`. A deployment id (`dep-*`) keeps the deployment route because it prints the billing summary that route returns.
 
 ---
 
@@ -598,6 +640,8 @@ badgr restart dep-abc123
 ```
 
 Returns a *new* deployment ID and endpoint URL — the old pod's IP is gone, so update any client pointed at it. The endpoint API key is unchanged, so callers holding it don't need a new one.
+
+A restart replays the endpoint's stored launch spec exactly (port, served model, key, startup window, mounts and so on). An endpoint launched before specs were stored cannot be replayed exactly, so `badgr restart` and `badgr rerun` refuse it with "predates persisted Serve specs" instead of guessing; relaunch it with `badgr serve`. If the relaunch call outlasts the CLI's wait, the CLI adopts the new deployment and says it is still starting.
 
 ---
 
@@ -800,12 +844,14 @@ Launch ComfyUI with a workflow file, wait for it to become healthy, and return t
 badgr comfyui run workflow.json --max-cost 10
 badgr comfyui run workflow.json --gpu RTX_4090 --region US --max-cost 5
 badgr comfyui run workflow.json --persistent
+badgr comfyui run workflow.json --target my-gpu --max-cost 5
 ```
 
 Requires either `--max-cost` or `--persistent` to prevent runaway billing.
 
 | Flag | Default | Description |
 |------|---------|-------------|
+| `--target <node>` | — | Run on your own connected node (`badgr node connect`) instead of Badgr-rented cloud capacity. Same name/`node_…`-id resolution as `badgr run`/`badgr serve`. |
 | `--gpu <type>` | auto (16+ GB VRAM) | GPU type override |
 | `--max-cost <$>` | — | Auto-stop when total spend hits this amount |
 | `--max-price <$/hr>` | — | Hard spend cap per GPU-hour |

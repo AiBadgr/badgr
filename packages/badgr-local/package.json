@@ -1,0 +1,42 @@
+{
+  "name": "badgr-local",
+  "version": "0.1.0",
+  "description": "Badgr Local: a local control panel and private gateway for your own Ollama models and GPU",
+  "type": "module",
+  "bin": {
+    "badgr-local": "bin/badgr-local.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node bin/badgr-local.js",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20.10.0"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.8"
+  },
+  "license": "Apache-2.0",
+  "homepage": "https://aibadgr.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AiBadgr/badgr.git",
+    "directory": "packages/badgr-local"
+  },
+  "keywords": [
+    "ollama",
+    "local-llm",
+    "openai-compatible",
+    "gateway",
+    "searxng",
+    "self-hosted"
+  ],
+  "private": true
+}

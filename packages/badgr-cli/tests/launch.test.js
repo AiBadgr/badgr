@@ -459,15 +459,34 @@ describe('launchCommand', () => {
       expect(logged).toContain(task);
     });
 
-    it('warns (non-blocking) when a flag-named token appears after the task instead of before it, without disabling a --dry-run that was already recognized', async () => {
+    it('REJECTS a flag typed after the task (nothing is launched, no default cap applied)', async () => {
       await launchCommand(config, ['cline', '--dry-run', 'Fix checkout', '--max-cost', '5'], chalk);
-      expect(process.exitCode).toBeUndefined();
+      expect(process.exitCode).toBe(1);
       const errLogged = console.error.mock.calls.map(c => c.join(' ')).join('\n');
-      expect(errLogged).toContain('appears inside the task text');
+      expect(errLogged).toContain('comes after the task');
+      expect(errLogged).toContain('--max-cost 5');
       const out = console.log.mock.calls.map(c => c.join(' ')).join('\n');
-      expect(out).toContain("badgr-cline-run Fix checkout --max-cost 5");
-      // The --max-cost that got swallowed into the task must NOT apply as the real cap.
-      expect(out).toMatch(new RegExp(`Max cost:\\s*\\$${DEFAULT_LAUNCH_MAX_COST}\\b`));
+      expect(out).not.toContain('badgr-cline-run');       // never reached the launch step
+    });
+
+    it('rejects a trailing --yes (launch has no such flag, it would be sent to the agent as an instruction)', async () => {
+      await launchCommand(config, ['cline', 'Create HELLO.txt', '--yes'], chalk);
+      expect(process.exitCode).toBe(1);
+      expect(console.error.mock.calls.map(c => c.join(' ')).join('\n')).toContain('"--yes" comes after the task');
+    });
+
+    it('rejects a trailing run of several misplaced flags, with their values', async () => {
+      await launchCommand(config, ['cline', 'Create HELLO.txt', '--max-cost', '0.25', '--yes'], chalk);
+      expect(process.exitCode).toBe(1);
+      expect(console.error.mock.calls.map(c => c.join(' ')).join('\n')).toContain('--max-cost 0.25 --yes');
+    });
+
+    it('still passes a flag-named token that is MID-sentence to the agent unchanged, with the existing warning', async () => {
+      await launchCommand(config, ['cline', '--dry-run', 'Fix the --max-cost handling bug'], chalk);
+      expect(process.exitCode).toBeUndefined();
+      expect(console.error.mock.calls.map(c => c.join(' ')).join('\n')).toContain('appears inside the task text');
+      const out = console.log.mock.calls.map(c => c.join(' ')).join('\n');
+      expect(out).toContain('badgr-cline-run Fix the --max-cost handling bug');
     });
 
     it('flags placed before the task are parsed normally, not swallowed', async () => {

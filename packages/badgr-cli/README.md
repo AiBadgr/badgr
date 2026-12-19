@@ -43,6 +43,17 @@ badgr receipts
 
 ---
 
+## Serve a model on your own computer: `badgr launch <model>`
+
+```bash
+badgr launch qwen3:8b       # uses your Ollama, asks before downloading, serves it, opens the Badgr Local control panel
+```
+
+Free, local and no account. It reuses a running Ollama and a running Badgr Local, never starts duplicates, and prints the
+API address and key for Open WebUI, OpenClaw or any OpenAI-compatible app (all optional). Flags: `--yes` (approve a
+download), `--force` (download a model that will not fit), `--no-open`, `--port <n>`. Badgr Local is bundled inside
+`badgr-cli`, so `npm install -g badgr-cli` is the only install. Details: `docs/badgr-local.md`.
+
 ## Coding & testing agents: `badgr launch`
 
 Run a coding agent or a test suite on a CPU VM with one command — no image, source, or `--max-cost` required for the four built-in workloads. Three separate things are going on here, worth keeping straight: **which agent CLI** runs (`cline`, `claude`, `codex`, `playwright`), **who pays for model usage** (Badgr, or your own Anthropic/OpenAI account), and **who provisions the VM and runs the command** (always Badgr).
@@ -65,12 +76,13 @@ badgr launch playwright "Test the checkout flow" # no model account involved at 
 
 Installing/running the `claude` or `codex` CLI doesn't by itself give a disposable Badgr VM model access — the CLI still needs to authenticate, and a VM's sign-in doesn't inherit from your laptop. `badgr launch claude`/`badgr launch codex` prompt inline the first time to connect your account and store it for next time; `cline` and `playwright` need nothing. Each workload picks its own VM size automatically (`small`, or `browser` for playwright's preinstalled Chromium) — override with `--size small|medium|browser`. A $2 default `--max-cost` applies unless you pass your own.
 
-Today, "connect your account" means securely storing an API key (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`) — both Claude Code and the Codex CLI also support signing in via a Claude.ai/ChatGPT account, and a future version of `badgr connect` may add that OAuth flow instead of a pasted key; the one-time-connection UX is the same either way.
+Today, "connect your account" means securely storing an API key (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`) — both Claude Code and the Codex CLI also support signing in via a Claude.ai/ChatGPT account, and a future version of `badgr provider` may add that OAuth flow instead of a pasted key; the one-time-connection UX is the same either way.
 
 ```bash
-badgr connect anthropic --key sk-ant-...   # connect your Anthropic account ahead of time (optional — badgr launch prompts inline if missing)
-badgr connect                              # list what's already connected
-badgr connect anthropic --remove           # disconnect
+badgr provider add anthropic --key sk-ant-...   # store your Anthropic key ahead of time (optional, badgr launch prompts inline if missing)
+badgr provider list                             # list what's already stored
+badgr provider remove anthropic                 # forget it
+# The older badgr connect anthropic|openai, badgr connect list and --remove forms still work.
 ```
 
 Retrieve results after a run finishes:
@@ -79,6 +91,23 @@ Retrieve results after a run finishes:
 badgr pull <deployment-id>          # pull a code-editing agent's patch as a local git diff/branch
 badgr artifacts <deployment-id>     # download everything else — test reports, screenshots, traces
 ```
+
+### Bare-task form — no agent name, no repo flags
+
+For a quick "go fix this" against a repo you're already sitting in, skip the agent name and let Badgr resolve everything else:
+
+```bash
+badgr launch "Fix the checkout bug"
+```
+
+This resolves a repo (explicit `--repo` → the current local git repo → the last repo a bare-task `launch` verified against), infers an acceptance/"done" command from the repo's own evidence (`package.json` `scripts.test`, `pytest`, a `Makefile` target, or CI config — never a guessed shell command), and runs it as the verification gate by default instead of trusting the agent's own "done" claim. Result is reported as `✓ Verified` (with the commit/PR it produced) or `NOT VERIFIED` — never inferred from the agent's own text.
+
+```bash
+badgr launch "Fix the checkout bug" --repo https://github.com/org/repo   # explicit repo, skips resolution
+badgr launch "Fix the checkout bug" --check "npm test"                  # explicit acceptance command, skips inference
+```
+
+If no repo can be resolved, or no acceptance command can be inferred, `launch` fails and asks for `--repo`/`--check` rather than launching unverified. A repo only gets remembered for next time once a launch against it actually verifies.
 
 ### Advanced escape hatch — any other command
 
@@ -109,7 +138,7 @@ Everything before `--` is a `badgr launch` flag; everything after `--` is passed
 badgr job cline "Run the Chromium tests and tell me what failed" --check "npm run test:chromium" --max-cost 1
 ```
 
-Submits via `POST /v1/jobs` (`type: "agent"`) — the same Jobs API used by every other job type. Requires `--check <command>` (verifies success); tracked at `/jobs` with a `job_id`, status, logs, output, cost, and time.
+Submits via `POST /v1/jobs` (`type: "agent"`), the same Jobs API used by every other job type. Requires `--check <command>` (verifies success); tracked at `/jobs` with a `job_id`, status, logs, output, cost, and time. `--max-runtime` is in **seconds** here (`900` for 15 minutes); a value under 60 prints a warning.
 
 ---
 
@@ -122,6 +151,46 @@ badgr comfyui batch --workflow sdxl-basic --prompt "a cat on a beach" --max-cost
 Runs a blessed ComfyUI workflow, no setup, and prints image URLs when done. No manual teardown needed — it stops itself. Details in [`badgr comfyui batch` options](#badgr-comfyui-batch-options).
 
 ---
+
+## Apps: `badgr apps`
+
+```bash
+badgr apps list --available
+badgr apps deploy ollama --target local
+badgr apps deploy vllm --target cloud --model Qwen/Qwen2.5-7B-Instruct --max-cost 5
+badgr apps list | status | logs | stop | start | down <app-id>
+```
+
+`badgr launch <app>` starts an app only when the first word is exactly an app id, no local file or folder has that name, and nothing else follows it. Anything else (`badgr launch cline "<task>"`, `badgr launch "<task>"`, `badgr launch . -- <command>`) is the agent and command launch and is unchanged.
+
+Seven pinned apps (ComfyUI, OpenClaw, Hermes Agent, vLLM, Ollama, OpenHands, Open WebUI), run on your Docker engine or on Badgr cloud where supported. Full reference: `docs/badgr-apps.md`.
+
+## Badgr Connect: manage this device
+
+Badgr Connect is the device and resource management layer for Badgr. `badgr connect` attaches and manages this machine: it observes CPU, memory, GPU and disk, controls approved workloads (pause, stop, restart, resume), protects capacity (pressure detection and admission control), and connects the device for private or supplier compute. Local resource protection is its baseline capability.
+
+```bash
+badgr login
+badgr connect              # attach this device; on macOS also starts local protection (no account, no network)
+badgr connect status       # what is happening on this machine
+badgr connect private      # run your own Badgr jobs on this device (needs badgr login)
+badgr connect supply       # contribute compute (needs badgr login, Docker, supplier terms)
+badgr provider add ...     # store an AI provider key
+badgr connect logs | resume | stop | uninstall    # manage local protection
+```
+
+What exists today versus what is next:
+
+| Capability | Today | Not yet |
+|---|---|---|
+| Hardware discovery (CPU, memory, GPU, GPU memory, disk) | All supported hosts, read when you run the command | Live GPU telemetry |
+| Live CPU, memory pressure, swap, disk, largest consumers | macOS | Linux servers |
+| Pause, gracefully stop, restart, resume approved workloads | macOS, only workloads you list | Linux servers |
+| Admission control, paused-by-protection reporting | Private nodes and supplier workers on a machine running Connect protection (macOS) | Linux servers |
+| Private compute, supplier enrolment | `connect private`, `connect supply` | Fleet enrolment |
+| Fleet status, scheduling around busy machines, autoscaling | Not built | Control plane work |
+
+Local resource protection: Connect restricts new work, pauses approved background workloads, gracefully stops selected ones and recovers them when capacity returns. It never force quits an app, never touches the app you are using, system processes or Badgr workloads, and never counts a paused process as freed memory. On macOS it runs locally with no account, builds a small binary on first run (needs the Xcode Command Line Tools, `xcode-select --install`), and keeps its settings in `~/.badgr/connect/config`. Phones and tablets are not supported. Full reference: [`docs/badgr-connect.md`](../../docs/badgr-connect.md).
 
 ## Something not working? `badgr doctor`
 
@@ -241,19 +310,22 @@ test
 | Command | What it does |
 |---------|-------------|
 | `badgr login` | Save API key to `~/.badgr/config.json` |
-| `badgr connect <provider>` | Store a provider credential (`anthropic`, `openai`, `openrouter`, `deepseek`, `glm`, `custom`) for `badgr launch` |
-| `badgr node connect\|list\|inspect\|disable\|remove` | BYO GPU — connect your own Linux/NVIDIA machine and run `run`/`serve` on it (see [BYO GPU](#byo-gpu-badgr-node)) |
+| `badgr connect` | Attach and manage this device: resource visibility, workload control, local protection (macOS), private and supplier compute. Also `connect status\|private\|supply\|logs\|resume\|stop\|uninstall`. See [Badgr Connect](#badgr-connect-manage-this-device) |
+| `badgr provider add\|list\|remove <provider>` | Store a provider credential (`anthropic`, `openai`, `openrouter`, `deepseek`, `glm`, `custom`) for `badgr launch`. `badgr connect <provider>` still works |
+| `badgr node connect\|list\|inspect\|disable\|remove` | BYO GPU — connect your own Linux/NVIDIA or Linux/AMD-ROCm machine and run `run`/`serve` on it (see [BYO GPU](#byo-gpu-badgr-node)) |
 | `badgr doctor` | Diagnose a GPU workload failure — read-only, no login needed |
 | `badgr diagnose "<input>"` | Run a Badgr Smoke Test on a GitHub issue, Docker image, repo, log, or workflow — free, no GPU until `--approve` |
 | `badgr run <command>` | Run a one-off GPU job (any container command) |
 | `badgr launch cline\|claude\|codex\|playwright "<task>"` | Run a coding/testing agent on a CPU VM — image + command auto-selected |
+| `badgr launch "<task>"` | Bare-task form — resolves a repo and acceptance command automatically, verifies the result |
+| `badgr launch <app>` | Start a pinned open-source app (an app id such as `ollama`, `vllm`, `comfyui`, `open-webui`), not an agent task. Manage with `badgr apps`; see [Apps](#apps-badgr-apps) |
 | `badgr job <agent> "<instruction>" --check "<cmd>"` | Tracked coding-agent job via `POST /v1/jobs` (type: agent) |
 | `badgr serve <model>` | Start a persistent OpenAI-compatible endpoint |
 | `badgr status` | Show what's running and what's billing |
-| `badgr logs <id>` | Fetch log output from a deployment |
+| `badgr logs <id>` | Fetch log output from a deployment. For a finished `badgr run` job it also prints the last ~2 KB of the command's output |
 | `badgr pull <id>` | Pull a code-editing agent's patch as a local git diff/branch |
 | `badgr artifacts <id>` | Download non-patch outputs (test reports, screenshots, traces) |
-| `badgr down <id>` | Terminate a deployment — stops billing immediately |
+| `badgr down <id>` | Terminate a deployment (`dep-*`) or cancel a job (`job_*`). Stops billing immediately |
 | `badgr restart <id>` | Relaunch an endpoint with the same config, on a new deployment ID, keeping its API key |
 | `badgr rerun <id>` | Replay a past job or endpoint with its exact original spec, on a new deployment ID |
 | `badgr heartbeat <id>` | Reset an endpoint's idle-timeout clock (see `--idle-timeout` under [`badgr serve` options](#badgr-serve-options)) |
@@ -281,7 +353,7 @@ These appear on most commands (`run`, `serve`, `comfyui`, `train`, `transcribe`,
 | `--max-price <$/hr>` | — | Hard spend cap per GPU-hour |
 | `--count <n>` | 1 | Number of GPUs |
 | `--env KEY=VALUE` | — | Environment variable (repeatable) |
-| `--max-cost <$>` | — | Auto-stop when total spend reaches this amount — **required** for `run`, `comfyui run`, `comfyui batch`, `train lora` |
+| `--max-cost <$>` | computed | Auto-stop when total spend reaches this amount — optional for `run` and `serve` (a conservative default is computed from the GPU tier and runtime if omitted); **required** (or `--persistent`) for `comfyui run`, `comfyui batch`, `train lora` |
 | `--detach` | off | Launch and return immediately, don't stream logs (`serve` uses `--no-wait` instead — see below) |
 
 Each command section below lists only its own extra flags.
@@ -294,29 +366,41 @@ Each command section below lists only its own extra flags.
 badgr serve meta-llama/Llama-3.1-8B-Instruct --gpu L40S --region EU
 ```
 
-Endpoints bill continuously, so `serve` requires either `--max-cost` or `--persistent` (or `--dry-run` to just preview) — it refuses to start otherwise.
+Endpoints bill continuously, so `serve` always runs under a spend cap: pass `--max-cost` explicitly, use `--persistent` to run until manually stopped, or omit `--max-cost` and Badgr computes a conservative default from the GPU tier and runtime (printed before provisioning, with a note that it's a default — override it with your own `--max-cost`). `--dry-run` previews the plan without provisioning.
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--image <img>` | — | Serve a custom container instead of a HuggingFace model |
 | `--task <task>` | — | vLLM task override, e.g. `embed` for embedding models |
-| `--runtime llama.cpp\|ollama` | vLLM | Serve via a different runtime instead of vLLM |
+| `--runtime llama.cpp\|ollama` | vLLM | Serve via a different runtime instead of vLLM. `llama.cpp` is inferred when `--hf-repo`/`--hf-file` is given. `ollama` takes an Ollama model tag (e.g. `qwen3.6:35b`) as the model, uses Badgr's managed image, and rejects `--image` |
 | `--hf-repo <repo>` | — | HuggingFace repo for a GGUF file (with `--runtime llama.cpp`), e.g. `org/model-repo` |
 | `--hf-file <file>` | — | GGUF filename within that repo, e.g. `model.gguf` (required with `--runtime llama.cpp`) |
 | `--idle-timeout <min>` | — | Auto-stop after N minutes with no `badgr heartbeat` call — see [`badgr heartbeat`](#badgr-heartbeat) |
 | `--persistent` | off | Run until manually stopped — satisfies the cost-control requirement in place of `--max-cost` |
 | `--check-nodes <n1,n2>` | — | For ComfyUI-shaped images: verify custom nodes are installed after startup |
 | `--health-path <path>` | auto | Readiness path to poll (auto-detected: ComfyUI → `/system_stats`, llama.cpp → `/health`) |
+| `--endpoint-key` | off | With `--image --cmd --port` (hosted, no `--target`): Badgr generates an endpoint key, prints it once, hands it to the container as `BADGR_ENDPOINT_API_KEY`, and sends it on its own readiness and verification checks. Use it when the command runs a service that requires a bearer token. See [Authenticated front service](#authenticated-front-service-endpoint-key) |
 | `--no-wait` | off | Skip endpoint health check and return immediately |
+| `--startup-timeout <min>` | none | Widen the startup allowance (1 to 60 min) for a known slow cold start, such as a large model download or image pull. Never narrows it |
+| `--detach` / `--async` | off | Return right after the launch is accepted and print the deployment id with `badgr status`, `badgr logs --follow` and `badgr down` commands. Exits 0 even though there is no endpoint yet |
+| `--vllm-arg <arg>` | none | Extra vLLM argument passed through verbatim, repeatable (e.g. `--vllm-arg --max-model-len=32768`). Everything after a bare `--` is the same. vLLM only: ignored for `--runtime llama.cpp` and `ollama` |
 | `--yes` / `-y` | off | Skip duplicate-deployment warning |
 | `--dry-run` | — | Preview the plan (GPU, price) without provisioning |
 | `--list-aliases` | — | List blessed vLLM model aliases (`qwen-7b`, `llama-8b`, `qwen-coder-7b`) and exit — no provisioning, no API key required |
 
 Blessed aliases expand to a full model ID + preset GPU, e.g. `badgr serve qwen-7b` → `Qwen/Qwen2.5-7B-Instruct` on an RTX 4090. Run `badgr serve --list-aliases` to see the current list.
 
+If the CLI times out while a launch is in progress, the launch may still be running server-side. Run `badgr status` to find it, and `badgr down <id>` for anything you do not want billing. When more than one deployment matches the same launch, Badgr lists them instead of guessing which one is yours.
+
 ```bash
 # Serve a Hugging Face GGUF file via llama.cpp instead of vLLM
 badgr serve --runtime llama.cpp --hf-repo org/model-repo --hf-file model.gguf --max-cost 10
+
+# Pass extra vLLM arguments through verbatim
+badgr serve org/model --vllm-arg --quantization=nvfp4 --vllm-arg --max-model-len=32768 --max-cost 10
+
+# Serve an Ollama model by its Ollama tag (not a Hugging Face ID)
+badgr serve qwen3.6:35b --runtime ollama --max-cost 10
 
 # Serve Open WebUI, a chat UI, pointed at a model endpoint
 badgr serve openwebui --model qwen-7b --max-cost 10
@@ -338,6 +422,87 @@ badgr serve qwen-7b --idle-timeout 30 --max-cost 10
 
 Gated Hugging Face models (e.g. Llama, Gemma) may need `--env HF_TOKEN=$HF_TOKEN`. Badgr only prints that hint if the deployment actually fails to start.
 
+### BYO serve from an existing script
+
+If you already have a working GPU launch script, this is the whole flow:
+
+```bash
+badgr node connect --name gpu-box-1
+badgr serve ./start-vllm.sh --target gpu-box-1
+```
+
+No `--mount`, `--image`, `--cmd`, `--port`, `--health-path`, or `--verify-model` needed. Badgr reads the script (byte-for-byte — never reformatted, re-indented, or rewritten), infers what it needs from the script's own evidence, prints a short resolved plan, and launches:
+
+```text
+Preflight
+
+✓ AMD workload
+✓ gfx1030
+✓ 4 GPU(s) required
+✓ Port 8000
+✓ Health: /v1/models
+✓ Model: linuxai-01/Qwen3.8-27B
+✓ 5 host path(s) found: /home/faisal/.cache, /home/faisal/venvs/vllm-rocm-0.28.0, ...
+✓ Runtime image: rocm/dev-ubuntu-22.04:6.1-complete (inferred — not a compatibility guarantee for your own venv/build)
+
+Starting endpoint...
+```
+
+What it infers from the script, and how:
+
+| Field | Evidence |
+|-------|----------|
+| GPU vendor (AMD/NVIDIA) | ROCm/CUDA env markers (`PYTORCH_ROCM_ARCH`, `CUDA_VISIBLE_DEVICES`, ...) or a `gfx####`/`rocm` token — same rules BYO Preflight already uses |
+| GPU architecture | `PYTORCH_ROCM_ARCH`, `HSA_OVERRIDE_GFX_VERSION`, a bare `gfx####`, or `TORCH_CUDA_ARCH_LIST` |
+| GPU count | `--tensor-parallel-size N`, or a comma-separated `*_VISIBLE_DEVICES` list |
+| Port | `--port N` or a `PORT=` assignment |
+| Health path | `/v1/models` for a `vllm serve` script; otherwise not assumed |
+| Served model (for real inference verification) | `--served-model-name`, else the model path right after `vllm serve` |
+| Host mounts | Absolute paths in `source .../activate`, `KEY=/path` env assignments, and `--flag /path` args — a venv's `bin/activate` widens to the venv root (needed to actually run it), a printf-style save pattern (`results%d.csv`) widens to its directory, sibling paths under a shared `.cache` root collapse into one mount. System/credential paths (`/etc`, `/proc`, `/sys`, `/dev`, `~/.ssh`, `/`, ...) are never auto-mounted. Each detected path is checked against **the connected node's own filesystem** (its worker daemon answers the check — not just this CLI process's local disk, which isn't guaranteed to be the same machine) — if one is missing, Badgr stops with `NEEDS INFO` naming it, before starting anything. Falls back to a local-only check (with a printed warning) if the node can't be reached for the check |
+| Runtime image | A best-effort ROCm or CUDA base image by detected vendor — **not a compatibility guarantee**; your own venv/build still needs to actually run inside it. If vendor can't be determined, Badgr stops with `NEEDS INFO` asking for `--image` rather than guessing. If BYO automatic recovery has to swap to a different working image, Badgr says so (`Image (corrected):`) instead of pretending the original guess is what ran — and that corrected image is what a *repeat* run of this same script on this node starts from next time, not the shallow default again |
+
+Every inferred field is overridable with the same explicit flags raw-command mode already takes — an explicit flag always wins over detection:
+
+```bash
+badgr serve ./start-vllm.sh --target gpu-box-1 \
+  --image my/pinned-rocm:tag --port 8000 --health-path /v1/models --verify-model my-model \
+  --mount /extra/path:/extra/path
+```
+
+Precedence: **explicit flag → script evidence → safe default → `NEEDS INFO`**. Badgr never guesses past `NEEDS INFO` when a wrong guess could make the workload invalid (an unresolvable image, a missing host path) — it names the one unresolved thing rather than failing generically.
+
+### BYO raw-command endpoint mode (advanced)
+
+Script mode above is really a friendlier front end for these same primitives — reach for them directly when you'd rather build the command/mounts yourself, or don't have a script file (e.g. composing it inline):
+
+```bash
+badgr serve --target gpu-box-1 --image rocm/vllm:latest \
+  --cmd "source /home/you/venvs/vllm-rocm/bin/activate && PYTORCH_ROCM_ARCH=gfx1030 vllm serve /models/my-model --host 0.0.0.0 --port 8000" \
+  --port 8000 \
+  --persistent
+```
+
+`--cmd` requires `--target` (your own connected node — see [BYO GPU](#byo-gpu-badgr-node) and `--mount` for making host paths like a venv or model directory visible inside the container), `--image`, and `--port` (Badgr can't infer a port from an opaque command). It's mutually exclusive with a model — the command already says what to load. `--health-path` defaults to `/v1/models` (vLLM's own convention) if not given; pass an explicit one for a non-vLLM server. Badgr provisions, tracks, health-checks, and gives you logs/restart/receipts for this exact command — it never rebuilds or reinterprets it, including on automatic BYO recovery retries (only the image can be swapped there, never the command).
+
+Badgr also proves *real inference*, not just that the port opened: it auto-detects a servable model id from `--served-model-name` or a `vllm serve <model>` invocation inside `--cmd` and sends it a real `POST /v1/completions` once the endpoint reports ready — the same check a normal `badgr serve <model>` gets. If nothing in `--cmd` looks like a `vllm serve` command, Badgr says so up front (`Verify: readiness/port-health only`) rather than silently only checking that the port is open; pass `--verify-model <name>` to verify inference for a non-vLLM server or a name detection got wrong.
+
+`--mount HOST:CONTAINER[:ro]` (repeatable) on `badgr serve` applies to this job specifically, in addition to whatever the node was connected with (`badgr node connect --mount`) — this is what script mode uses under the hood to hand over the host paths it found without requiring them pre-configured at connect time.
+
+Without `--target`, the command runs as a hosted service on rented capacity, after the server's destructive/privileged/exfiltrating-pattern check.
+
+#### Authenticated front service (`--endpoint-key`)
+
+A raw `--cmd` serve has no endpoint key by default. Add `--endpoint-key` when the command starts a service that must require a bearer token (for example a decision API in front of vLLM):
+
+- Badgr generates the key on your machine, prints it once, and passes it into the container as `BADGR_ENDPOINT_API_KEY`. Your command hands it to its own service, e.g. `SHIM_TOKEN="$BADGR_ENDPOINT_API_KEY"`.
+- Badgr's readiness check polls `--health-path` with `Authorization: Bearer <key>`, and verification sends one real `POST /v1/chat/completions` to `--verify-model` with the same header. The service on `--port` must therefore answer both with the key.
+- An explicit `--startup-timeout` also sets how long readiness may take, so a slow model load is not cut short.
+- Without `--endpoint-key`, behaviour is unchanged.
+
+`badgr key <deployment-id>` prints the key again: the copy saved on this machine, or the owner's key from the backend when it was not saved here. `badgr key <deployment-id> --rotate` issues a new key by relaunching the service under a new deployment id and stopping the old one.
+
+**OpenJev decision API in one command:** `badgr serve openjev/openjev` applies this mode for you: the verified vLLM image, H100, disk, a 45 minute start-up window, a $3 default cap, the model card's flags and Loop AI's `helper/shim.py` calibration, and an endpoint key. It prints the endpoint, the key and a `/v1/systemone` request once ready. `openjev/openjev-GGUF` is unchanged and still uses llama.cpp. The OpenJev weights are CC BY-NC 4.0, so commercial use needs a licence from Loop AI. Worked example: <https://aibadgr.com/guides/deploy-openjev-decision-api>.
+
 ---
 
 ## `badgr run` options
@@ -355,7 +520,9 @@ badgr run https://github.com/user/repo --cmd "python train.py" --max-cost 5
 badgr run . --image mycompany/custom:latest --cmd "python train.py" --max-cost 5
 ```
 
-Badgr zips and uploads the folder (Flow 1) or clones the repo (Flow 2), picks a generic runner, installs deps, runs the command, stores outputs for 48 hours, and tears down the GPU. `--max-cost` is required.
+`--cmd` is optional for local-folder and GitHub-repo sources — if omitted, Badgr looks for a recognizable entrypoint file (e.g. `train.py`, `main.py`, `app.py`) and a `Dockerfile`, the same detection either source uses (a GitHub repo is read via one contents-listing API call, never cloned). Low-confidence detection still requires an explicit `--cmd`. Pass `--cmd` yourself any time to override.
+
+Badgr zips and uploads the folder (Flow 1) or clones the repo (Flow 2), picks a generic runner, installs deps, runs the command, stores outputs for 48 hours, and tears down the GPU. `--max-cost` is optional — omit it and Badgr computes a conservative default from the GPU tier and runtime; pass your own to override.
 
 ```bash
 # No GPU needed — run on a plain CPU VM instead
@@ -367,7 +534,8 @@ badgr run . --cpu 16 --memory 64GB --gpu-memory 24GB --max-cost 5
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--cmd <command>` | — | Command to run inside the uploaded project or cloned repo (required for folder/GitHub flows) |
+| `--cmd <command>` | inferred | Command to run inside the uploaded project or cloned repo — inferred from an entrypoint file/Dockerfile for folder/GitHub flows if omitted (falls back to requiring `--cmd` on low-confidence detection); required for the custom-image flow |
+| `--input-file <path>` | — | Repeatable (`--input-image` is an alias). Uploads a png/jpg/webp/mp4 into ComfyUI's input directory under its file name before the workflow runs, so the workflow must reference that exact name. At most 8 files, 10 MB each. |
 | `--min-vram <GB>` | — | Minimum VRAM in GB — optional constraint for Auto routing (alias: `--gpu-memory`) |
 | `--cpu <cores>` | — | Minimum CPU cores (for a CPU-only run) |
 | `--memory <size>` | — | Minimum RAM, e.g. `64GB` |
@@ -399,16 +567,39 @@ On failure, `badgr run` / `badgr serve` / `badgr comfyui run` all print a `Class
 ```bash
 badgr comfyui run workflow.json --max-cost 10
 badgr comfyui run workflow.json --gpu RTX_4090 --check-nodes KSampler,CLIPTextEncode
+badgr comfyui run workflow.json --max-cost 10 --comfyui-args "--disable-dynamic-vram"
+badgr comfyui run video-workflow.json --min-vram 48 --max-cost 10
+badgr comfyui run workflow.json --models models.json --max-cost 10
+badgr comfyui run i2i-workflow.json --input-file source.png --max-cost 10
 ```
 
 Requires either `--max-cost` or `--persistent` to prevent runaway billing.
 
+The workflow must be ComfyUI API-format JSON with an output node (`SaveImage` or a video save/combine node). Badgr verifies the output file itself: images must decode and not be blank, video must be a valid non-empty MP4. See `docs/image-video-generation.md`.
+
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--check-nodes <n1,n2>` | — | Verify custom nodes are installed after startup |
+| `--comfyui-args "<extra ComfyUI flags>"` | — | Extra ComfyUI CLI launch flags, e.g. `--comfyui-args "--disable-dynamic-vram"` or `--comfyui-args "--disable-cuda-graphs --lowvram"`. Parsed with shell-compatible quoting into a structured argument list — Badgr handles translating that into whatever the current image's launch mechanism needs; you never need to know or set that yourself. Conflicts with `--env` for the same underlying variable (see below) |
+| `--models <manifest.json>` | — | JSON object mapping `<models subfolder>/<file>` to an `https://` URL (at most 20). Downloaded through the shared cache-aware bootstrap and reused from a persistent volume when one is attached. |
+| `--min-vram <GB>` | — | GPU memory the workflow needs (for example a video model). Only raises the floor; with `--gpu auto` smaller GPUs are not considered, and an explicit `--gpu` that cannot fit is rejected. |
 | `--no-wait` | off | Skip health check, return immediately |
 | `--persistent` | off | Run until manually stopped (no spending cap) |
 | `--yes` / `-y` | off | Skip duplicate-deployment warning |
+
+Before provisioning, Badgr prints what it resolved, e.g.:
+
+```text
+ComfyUI args: --disable-dynamic-vram
+```
+
+`--comfyui-args` is the supported interface — don't set the underlying runtime variable directly. As an advanced escape hatch, today's image reads `CLI_ARGS` and it remains available via `--env CLI_ARGS=...`, but combining the two is rejected rather than silently merged or one silently winning:
+
+```text
+Conflicting ComfyUI launch arguments: use --comfyui-args or --env CLI_ARGS=..., not both.
+```
+
+Swapping the underlying ComfyUI image later never changes this contract — only how Badgr translates `--comfyui-args` internally.
 
 ---
 
@@ -528,9 +719,10 @@ Additional GPU types may be routable depending on current capacity — check wit
 
 ## BYO GPU: `badgr node`
 
-Connect a machine you already own (Linux + NVIDIA only, Docker required) and run `badgr run`/`badgr serve` workloads on it instead of Badgr's cloud capacity — no separate execution path, just a `--target` on the commands you already use.
+Connect a machine you already own (Linux + NVIDIA or AMD/ROCm, Docker required) and run `badgr run`/`badgr serve` workloads on it instead of Badgr's cloud capacity — no separate execution path, just a `--target` on the commands you already use.
 
 ```bash
+npm install -g badgr-cli             # includes the node worker and its shared runtime
 badgr node connect                    # register this machine and start the badgr-node worker
 badgr node connect --name gpu-box-1   # optional human-readable name
 
@@ -543,13 +735,31 @@ badgr run "python train.py" --target gpu-box-1     # run on that node instead of
 badgr serve meta-llama/Llama-3.1-8B-Instruct --target gpu-box-1
 ```
 
-`badgr node connect` detects your GPU(s) via `nvidia-smi` and Docker availability, registers the node (`POST /v1/nodes`), and — if a GPU, Docker, and `python3` are all present — spawns the `badgr-node` worker daemon in the background so the node starts accepting jobs immediately. If anything's missing, it prints the exact command to start the worker manually once fixed.
+The published CLI package contains the worker's matching `badgr-shared` runtime. A fresh machine does not need a source checkout or a separate private package install before `badgr node connect`.
+
+`badgr node connect` detects your GPU(s) via `nvidia-smi` (falling back to `rocm-smi` for AMD/ROCm) and Docker availability, registers the node (`POST /v1/nodes`), and — if a GPU, Docker, and `python3` are all present — spawns the `badgr-node` worker daemon in the background so the node starts accepting jobs immediately. If anything's missing, it prints the exact command to start the worker manually once fixed. The worker itself re-probes vendor locally (`nvidia-smi`/`rocm-smi`) at startup and picks the matching `docker run` GPU flags — `--gpus all` on NVIDIA, or `--device=/dev/kfd --device=/dev/dri --group-add video --group-add render --security-opt seccomp=unconfined` on AMD.
 
 A connected node is **private by default** — it is never marketplace-listed or shared; only you can target it, and only with `--target`. Marketplace listing, payout, and reputation scoring are not built yet (explicit follow-up phases).
 
+### Host-bound dependencies (venvs, patched source, model/cache dirs)
+
+Jobs run inside a Docker container, which starts with none of this machine's filesystem visible except what's explicitly mounted. If your launch command depends on paths that already exist on this host — a Python venv, a patched source checkout (e.g. a custom-built vLLM), a model directory, a pip/HuggingFace cache — those paths will **not** exist inside the container unless you mount them:
+
+```bash
+badgr node connect \
+  --mount /home/you/venvs/vllm:/opt/venv \
+  --mount /home/you/vllm-src:/opt/vllm-src \
+  --mount /sync/Models:/models:ro \
+  --mount /home/you/.cache:/root/.cache
+```
+
+Each `--mount` is `HOST:CONTAINER` or `HOST:CONTAINER:ro` (same shape as `docker run -v`), repeatable, and both sides must be absolute paths. Mounts are configured once per node (not per job) and applied to every job that node runs. If you connected without `--mount` and the worker is already running, stop it and restart with the printed `python3 .../node_worker.py ...` command plus your `--mount` flags — there is no separate command to add a mount to an already-running worker yet.
+
+An exact command that already works when you run it directly on this machine can still fail through `--target` if it references host paths you haven't mounted — that's a mounting gap, not a vendor/architecture/capacity one (see the BYO Preflight vendor/architecture checks above, which catch a different class of mismatch and pass independently of whether paths are mounted).
+
 | Command | What it does |
 |---------|-------------|
-| `badgr node connect [--name <name>]` | Register this machine and start its worker |
+| `badgr node connect [--name <name>] [--mount HOST:CONTAINER[:ro] ...]` | Register this machine and start its worker |
 | `badgr node list` | List your connected nodes |
 | `badgr node inspect <node-id>` | Show one node's full detail as JSON |
 | `badgr node disable <node-id>` | Stop a node from receiving new jobs |

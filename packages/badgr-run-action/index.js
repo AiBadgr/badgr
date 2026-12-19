@@ -1,6 +1,7 @@
 import process from 'node:process';
 import { appendFileSync } from 'node:fs';
-import { toCustomRunJob } from './contract.js';
+import { createHash } from 'node:crypto';
+import { toCustomRunJob, toRecoverRequest } from './contract.js';
 import { createRunClient, waitForRun } from './runtime.js';
 
 function resolveApiBase(env = process.env) {
@@ -62,6 +63,14 @@ export function buildRequest(env = process.env) {
   });
 }
 
+/** One key per workflow run attempt, job and command, so a retried submit is one execution but a re-run attempt is new. */
+export function idempotencyKeyFor(request, env = process.env) {
+  if (!env.GITHUB_RUN_ID) return undefined;
+  const digest = createHash('sha256').update(JSON.stringify(request)).digest('hex').slice(0, 16);
+  // The Badgr key pattern is [A-Za-z0-9._:-]; GITHUB_REPOSITORY is always owner/repo and a job name can hold spaces.
+  return ['badgr-gha', env.GITHUB_REPOSITORY, env.GITHUB_RUN_ID, env.GITHUB_RUN_ATTEMPT || '1', env.GITHUB_JOB, digest].filter(Boolean).join(':').replace(/[^A-Za-z0-9._:-]/g, '_');
+}
+
 export async function cancelJob(jobId) {
   if (!jobId) return;
   await createRunClient({ apiBase: resolveApiBase(), apiKey: process.env.BADGR_API_KEY }).cancel(jobId);
@@ -73,11 +82,53 @@ function output(name, value) {
   process.env[name] = rendered;
 }
 
+/** Recovery mode: same backend as `badgr recover`. Succeeds only when Badgr reports the check passed. */
+export async function runRecover(client = createRunClient({ apiBase: resolveApiBase(), apiKey: process.env.BADGR_API_KEY }), sleep = ms => new Promise(r => setTimeout(r, ms))) {
+  const request = toRecoverRequest({
+    image: input('recover-image'),
+    port: input('recover-port'),
+    exclude: input('exclude').split('\n').map(s => s.trim()).filter(Boolean),
+    maxCost: parsePositive('max-cost', input('max-cost')),
+    maxRuntimeMinutes: parsePositive('max-runtime', input('max-runtime', '60')),
+    fromPage: 'github-actions-outage',
+  });
+  const env = process.env;
+  const key = ['badgr-gha-recover', env.GITHUB_REPOSITORY, env.GITHUB_RUN_ID, env.GITHUB_RUN_ATTEMPT || '1', env.GITHUB_JOB]
+    .filter(Boolean).join(':').replace(/[^A-Za-z0-9._:-]/g, '_');
+  let ev = await client.recover(request, { idempotencyKey: env.GITHUB_RUN_ID ? key : undefined });
+  for (let i = 0; i < 120 && ev.status === 'recovering' && ev.recover_id; i++) {
+    await sleep(5000);
+    ev = await client.recovery(ev.recover_id);
+  }
+  output('BADGR_JOB_ID', ev.recover_id || ''); output('BADGR_STATUS', ev.status);
+  output('BADGR_COST', ev.cost?.accrued_usd ?? ''); output('BADGR_RUN_URL', ev.verified ? (ev.endpoint || '') : '');
+  process.stdout.write(`Badgr recovery: ${ev.status}${ev.recover_id ? ` (${ev.recover_id})` : ''}\n`);
+  if (!ev.verified) throw new Error(`Badgr did not recover the app: ${ev.failure?.message || ev.status}`);
+  return ev;
+}
+
 export async function run() {
   if (!process.env.BADGR_API_KEY) throw new Error('BADGR_API_KEY is required');
   maskSecrets();
+  if (input('recover-image')) return runRecover();
   const client = createRunClient({ apiBase: resolveApiBase(), apiKey: process.env.BADGR_API_KEY });
-  const created = await client.submit(buildRequest());
+  const request = buildRequest();
+  let created;
+  try {
+    created = await client.submit(request, { idempotencyKey: idempotencyKeyFor(request) });
+  } catch (error) {
+    // The submit failed. If Badgr created a Job record first, surface its id and evidence URL; otherwise say why.
+    const failedId = error.deploymentId;
+    if (failedId) {
+      const failedUrl = `${resolveAppBase()}/r/${failedId}`;
+      output('BADGR_JOB_ID', failedId); output('BADGR_RUN_URL', failedUrl); output('BADGR_STATUS', 'failed');
+      process.stdout.write(`Badgr job: ${failedId}\nFull evidence: ${failedUrl}\n`);
+      throw new Error(`Badgr job failed (${failedId}): ${error.message}`);
+    }
+    output('BADGR_STATUS', 'not_created');
+    const why = [error.status ? `HTTP ${error.status}` : null, error.code || null].filter(Boolean).join(' ');
+    throw new Error(`Badgr did not create a job${why ? ` (${why})` : ''}: ${error.message}`);
+  }
   const id = created.deployment_id;
   const runUrl = created.status_url || `${resolveAppBase()}/r/${id}`;
   output('BADGR_JOB_ID', id); output('BADGR_RUN_URL', runUrl);

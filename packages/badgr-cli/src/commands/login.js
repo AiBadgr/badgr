@@ -39,7 +39,7 @@ export async function loginCommand(chalk, saveConfigFn, args = []) {
       const existing = loadConfig();
       if (existing.apiKey) {
         try {
-          await callApi('/models', { apiKey: existing.apiKey, baseUrl: existing.baseUrl });
+          await callApi(existing.apiKey.startsWith('bdgr_supplier_') ? '/cli/account' : '/models', { apiKey: existing.apiKey, baseUrl: existing.baseUrl });
           console.log(chalk.green('✓ Already logged in'));
           console.log(chalk.dim(`  Run ${chalk.cyan('badgr login --key <value>')} to switch accounts.\n`));
           return existing;
@@ -74,7 +74,7 @@ export async function loginCommand(chalk, saveConfigFn, args = []) {
   }
 
   try {
-    await callApi('/models', { apiKey, baseUrl: DEFAULTS.baseUrl });
+    await callApi(apiKey.startsWith('bdgr_supplier_') ? '/cli/account' : '/models', { apiKey, baseUrl: DEFAULTS.baseUrl });
   } catch (err) {
     if (err.httpStatus === 401 || err.httpStatus === 403) {
       console.error(chalk.red('\n  ✗ That API key was rejected — not saved.'));

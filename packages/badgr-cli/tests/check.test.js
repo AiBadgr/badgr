@@ -3,6 +3,18 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import chalk from 'chalk';
+
+// checkCommand always calls the real runGpuDoctor({}, {}) (no injectable deps
+// from the caller — see check.js), which spawns nvidia-smi/rocm-smi/python3
+// via execFileSync. None of these tests assert on the resulting GPU verdict
+// (only workload/detect parsing), so mock it out — a real subprocess spawn
+// here is pure incidental latency/flakiness (python3 startup alone can run
+// past vitest's 5s default on a slower or first-run machine), not something
+// under test.
+vi.mock('../src/gpuDoctor/doctor.js', () => ({
+  runGpuDoctor: vi.fn().mockResolvedValue({ verdictSlug: 'stub-not-under-test' }),
+}));
+
 import { checkCommand } from '../src/commands/check.js';
 
 let tmpRoot;

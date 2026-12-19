@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { rmSync, existsSync } from 'fs';
+import { rmSync, existsSync, statSync } from 'fs';
 import {
   loadStore, saveStore,
   addDeployment, updateDeployment, removeDeployment, findDeployment, listDeployments,
@@ -55,6 +55,13 @@ describe('loadStore / saveStore', () => {
     const data = { deployments: [makeDep()], receipts: [] };
     saveStore(data, file);
     expect(loadStore(file).deployments).toHaveLength(1);
+  });
+});
+
+describe('store file permissions', () => {
+  it.skipIf(process.platform === 'win32')('is readable by the owner only', () => {
+    saveStore({ deployments: [makeDep({ endpointKey: 'bge_x' })], receipts: [] }, file);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
   });
 });
 

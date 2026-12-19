@@ -110,6 +110,11 @@ describe('parseComfyBatchArgs', () => {
     const flags = parseComfyBatchArgs(['--workflow', 'sdxl-basic', '--dry-run']);
     expect(flags.dryRun).toBe(true);
   });
+
+  it('parses --input-image', () => {
+    const flags = parseComfyBatchArgs(['--workflow', 'qwen-image-edit', '--input-image', '/tmp/cat.jpg']);
+    expect(flags.inputImage).toBe('/tmp/cat.jpg');
+  });
 });
 
 describe('comfyBatchCommand --dry-run', () => {
@@ -127,6 +132,42 @@ describe('comfyBatchCommand --dry-run', () => {
     expect(logged).toContain('Dry run');
     expect(logged).toContain('sdxl-basic');
     expect(logged).toContain('RTX_4090');
+  });
+
+  it('shows the input-image requirement for an image-editing workflow', async () => {
+    fs.existsSync.mockReturnValue(true);
+    await comfyBatchCommand({ apiKey: null, baseUrl: 'https://api.test/v1' }, [
+      '--workflow', 'qwen-image-edit',
+      '--prompt', 'make the background snowy',
+      '--input-image', '/tmp/cat.jpg',
+      '--dry-run',
+    ], chalk);
+    const logged = console.log.mock.calls.flat().join('\n');
+    expect(logged).toContain('Input image:');
+    expect(logged).toContain('/tmp/cat.jpg');
+  });
+
+  it('rejects a missing --input-image file', async () => {
+    fs.existsSync.mockReturnValue(false);
+    await comfyBatchCommand({ apiKey: null, baseUrl: 'https://api.test/v1' }, [
+      '--workflow', 'qwen-image-edit',
+      '--prompt', 'make the background snowy',
+      '--input-image', '/tmp/missing.jpg',
+      '--dry-run',
+    ], chalk);
+    expect(process.exitCode).toBe(1);
+    const logged = console.error.mock.calls.flat().join('\n');
+    expect(logged).toContain('not found');
+  });
+
+  it('flags a missing input image for an image-editing workflow even in dry-run', async () => {
+    await comfyBatchCommand({ apiKey: null, baseUrl: 'https://api.test/v1' }, [
+      '--workflow', 'qwen-image-edit',
+      '--prompt', 'make the background snowy',
+      '--dry-run',
+    ], chalk);
+    const logged = console.log.mock.calls.flat().join('\n');
+    expect(logged).toContain('none given');
   });
 
   it('warns when the prompt count exceeds the 20-prompt cap', async () => {

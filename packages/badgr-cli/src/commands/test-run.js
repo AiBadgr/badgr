@@ -8,7 +8,7 @@ const TEST_MAX_RUNTIME_MS = 2 * 60 * 1000;
 const TEST_COMMAND    = ['python', '-c', "print('hello from badgr')"];
 // Use alpine (7MB) instead of slim (50MB) — dramatically faster image pull for smoke tests.
 // Falls back gracefully: alpine has python3 and supports the test command identically.
-const TEST_IMAGE      = 'python:3.11-alpine';
+const TEST_IMAGE      = 'python:3.11-alpine@sha256:d9368b3a5ac59afea7b5d4f2e2aea0941dbf9fdee9c369c5bec00b98244bc929';
 const EXPECTED_OUTPUT = 'hello from badgr';
 
 // --provider flag resolves to a backend tier value.
@@ -113,7 +113,8 @@ export async function testCommand(config, args, chalk) {
   console.log(chalk.bold('\n⚡ Running end-to-end test\n'));
   console.log(chalk.dim(`  Command:  ${TEST_COMMAND.join(' ')}`));
   console.log(chalk.dim(`  Routing:  ${tier === '1' ? 'tier 1 — managed provider routing' : 'tier 2 — marketplace routing'}`));
-  console.log(chalk.dim(`  Budget:   max $${TEST_MAX_PRICE.toFixed(2)}/hr · 2 minute cap (~$0.05 max)`));
+  const maxSpend = TEST_MAX_PRICE * (TEST_MAX_RUNTIME_MS / 3_600_000);
+  console.log(chalk.dim(`  Budget:   max $${TEST_MAX_PRICE.toFixed(2)}/hr · 2 minute cap (~$${maxSpend.toFixed(2)} max)`));
   console.log();
 
   const rcptId = generateReceiptId();

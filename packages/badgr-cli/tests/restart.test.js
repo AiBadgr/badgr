@@ -2,10 +2,13 @@
  * badgr restart — relaunches an endpoint with the same config and API key
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { restartCommand } from '../src/commands/restart.js';
+import { restartCommand, restartedNameMatcher } from '../src/commands/restart.js';
 
 vi.mock('../src/api.js', () => ({
   restartDeployment: vi.fn(),
+  callApi: vi.fn(),
+  isClientTimeout: vi.fn(),
+  recoverTimedOutLaunch: vi.fn(),
 }));
 
 vi.mock('../src/store.js', () => ({
@@ -42,6 +45,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   store.findDeployment.mockReturnValue(null);
   store.generateReceiptId.mockReturnValue('rcpt-restart-001');
+  api.callApi.mockResolvedValue({ name: 'h100-abc' });
+  api.isClientTimeout.mockImplementation((e) => /aborted due to timeout|TimeoutError|timed out/i.test(`${e?.name || ''} ${e?.message || ''}`));
 });
 
 afterEach(() => {
@@ -85,4 +90,57 @@ it('reports an error and sets exitCode on failure', async () => {
   await restartCommand(config, ['dep-missing'], chalk);
 
   expect(process.exitCode).toBe(1);
+});
+
+it('adopts the new deployment when the relaunch call outlasts the CLI wait', async () => {
+  api.restartDeployment.mockRejectedValue(Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }));
+  api.recoverTimedOutLaunch.mockResolvedValue({
+    deployment_id: 'dep-new-003', name: 'h100-abc', workload_type: 'endpoint', model: 'qwen', gpu_type: 'H100',
+    gpu_count: 1, status: 'starting', cost_per_hour: 3.5,
+  });
+  const lines = [];
+  console.log.mockImplementation((...args) => lines.push(args.join(' ')));
+
+  await restartCommand(config, ['dep-old-001'], chalk);
+
+  expect(process.exitCode).toBeFalsy();
+  expect(store.addDeployment).toHaveBeenCalledWith(expect.objectContaining({ id: 'dep-new-003' }));
+  expect(lines.some(l => l.includes('dep-new-003'))).toBe(true);
+  expect(lines.some(l => l.includes('still starting'))).toBe(true);
+  // matched to the old deployment's name, and never to the old deployment itself
+  const matcher = api.recoverTimedOutLaunch.mock.calls[0][2];
+  expect(matcher({ deployment_id: 'dep-new-003', name: 'h100-abc' })).toBe(true);
+  expect(matcher({ deployment_id: 'dep-old-001', name: 'h100-abc' })).toBe(false);
+  expect(matcher({ deployment_id: 'dep-other', name: 'someone-else' })).toBe(false);
+});
+
+it('still reports a timeout when no new deployment can be found', async () => {
+  vi.useFakeTimers();
+  try {
+    api.restartDeployment.mockRejectedValue(Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' }));
+    api.recoverTimedOutLaunch.mockResolvedValue(null);
+    const p = restartCommand(config, ['dep-old-001'], chalk);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await p;
+    expect(api.recoverTimedOutLaunch).toHaveBeenCalledTimes(5);
+    expect(process.exitCode).toBe(1);
+    expect(store.addDeployment).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// Live: `badgr restart dep-d24e681fcc` timed out and reported failure although dep-4431d16548 had started. The
+// generated default name ends in the id, so the restarted deployment's name is not equal to the old one's.
+it('matches a restarted deployment whose generated default name changed with its id', () => {
+  const match = restartedNameMatcher('rtx-3090-681fcc', 'dep-d24e681fcc');
+  expect(match('rtx-3090-d16548')).toBe(true);
+  expect(match('rtx-4090-d16548')).toBe(false);   // different service
+  expect(match('my-service')).toBe(false);
+});
+
+it('keeps matching a user-chosen name exactly', () => {
+  const match = restartedNameMatcher('my-service', 'dep-d24e681fcc');
+  expect(match('my-service')).toBe(true);
+  expect(match('rtx-3090-d16548')).toBe(false);
 });

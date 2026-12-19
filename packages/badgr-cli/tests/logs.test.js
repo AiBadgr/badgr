@@ -17,6 +17,7 @@ vi.mock('../src/store.js', () => ({
 vi.mock('../src/deploymentLog.js', () => ({
   isMetaLogLine:  vi.fn(() => false),
   isErrorLogLine: vi.fn(() => false),
+  expandOutputLine: vi.fn(line => [line]),
 }));
 
 vi.mock('../src/onboarding.js', () => ({

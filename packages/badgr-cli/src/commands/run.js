@@ -6,10 +6,12 @@ import { requireApiKey } from '../config.js';
 import { callApi, terminateDeployment, uploadBlob, quoteRun } from '../api.js';
 import { addReceipt, updateReceipt, generateReceiptId, selectedComputeFromDeployment } from '../store.js';
 import { normalizeTier, callWithFallback, HIGH_RATE_THRESHOLD, SMOKE_MAX_COST_USD, SMOKE_MAX_RUNTIME_MINUTES } from '../fallback.js';
+import { computeDefaultMaxCost } from '../costDefaults.js';
 import { formatCliError } from '../errors.js';
 import { TEMPLATE_MAP, buildTemplateFlags, parseTemplateOverrides } from '../catalog.js';
 import { stage as _stage, stageDone as _stageDone, writeBlock as _writeBlock, clearBlock as _clearBlock, renderLiveBlock as _renderLiveBlock, printFailureClass as _printFailureClass, printCapacityPreview, formatTierLabel } from '../progress.js';
 import { detectWorkload, workloadTypeLabel } from '../detect.js';
+import { detectWorkloadFromGitHub } from '../detectGithub.js';
 import { ensureBadgrReady } from '../onboarding.js';
 import { VM_CLASSES, parseGbSize } from '../spec.js';
 import { parseEnvFlag } from '../envFlag.js';
@@ -55,14 +57,17 @@ export function parseRunArgs(args) {
   let i = 0;
   while (i < flagArgs.length) {
     if (flagArgs[i] === '--gpu')            { flags.gpu = flagArgs[++i]; i++; continue; }
+    if (flagArgs[i] === '--gpu-strict')     { flags.gpuStrict = true; i++; continue; }   // exactly the named GPU; without it --gpu is a preference
     if (flagArgs[i] === '--target')         { flags.target = flagArgs[++i]; i++; continue; }
     if (flagArgs[i] === '--image')          { flags.image = flagArgs[++i]; i++; continue; }
     if (flagArgs[i] === '--count')          { flags.count = parseInt(flagArgs[++i], 10); i++; continue; }
     if (flagArgs[i] === '--region')         { flags.region = flagArgs[++i]; i++; continue; }
     if (flagArgs[i] === '--tier')           { flags.tier = flagArgs[++i]; i++; continue; }
+    if (flagArgs[i] === '--funding')        { flags.funding = flagArgs[++i]; i++; continue; }
     if (flagArgs[i] === '--smoke')          { flags.smoke = true; i++; continue; }
     if (flagArgs[i] === '--max-price')      { flags.maxPrice = parseFloat(flagArgs[++i]); i++; continue; }
     if (flagArgs[i] === '--name')           { flags.name = flagArgs[++i]; i++; continue; }
+    if (flagArgs[i] === '--idempotency-key') { flags.idempotencyKey = flagArgs[++i]; i++; continue; }
     if (flagArgs[i] === '--detach')          { flags.detach = true; i++; continue; }
     if (flagArgs[i] === '--no-detach')       { flags.noDetach = true; i++; continue; }
     if (flagArgs[i] === '--fallback')           { flags.fallback = flagArgs[++i]; i++; continue; }
@@ -75,6 +80,7 @@ export function parseRunArgs(args) {
     if (flagArgs[i] === '--gpu-memory')      { flags.gpuMemoryRaw = flagArgs[++i]; flags.minVram = parseGbSize(flags.gpuMemoryRaw); i++; continue; }
     if (flagArgs[i] === '--cpu')             { flags.cpuRaw = flagArgs[++i]; flags.cpu = parseInt(flags.cpuRaw, 10); i++; continue; }
     if (flagArgs[i] === '--memory')          { flags.memoryRaw = flagArgs[++i]; flags.memory = parseGbSize(flags.memoryRaw); i++; continue; }
+    if (flagArgs[i] === '--min-disk')        { flags.minDiskGb = parseInt(flagArgs[++i], 10); i++; continue; }
     if (flagArgs[i] === '--no-gpu')          { flags.noGpu = true; i++; continue; }
     if (flagArgs[i] === '--dry-run')         { flags.dryRun = true; i++; continue; }
     if (flagArgs[i] === '--save')            { flags.save = flagArgs[++i]; i++; continue; }
@@ -184,7 +190,9 @@ export function classifyFailure(finalStatus, exitCode) {
 // Returns the dep once it leaves startup states (or the last known state on timeout).
 async function waitForRunning(config, depId, chalk) {
   const POLL_MS     = 3000;
-  const TIMEOUT_MS  = 5 * 60 * 1000;
+  // Keep waiting while the deployment is still in a startup state: a first pull of a large image
+  // legitimately takes longer than 5 minutes, and the backend enforces its own startup deadline.
+  const TIMEOUT_MS  = 20 * 60 * 1000;
   const startMs     = Date.now();
   const PHASES = [
     { afterMs:     0, label: '  Starting container'    },
@@ -312,10 +320,15 @@ async function attachToJob(config, depId, { chalk, maxRuntimeMs = null, maxCost 
             console.log(chalk.yellow(`\n  ⚠ No heartbeat for ${lostSec}s — cloud machine may be unresponsive`));
             startTicker();
           } else if (consecutiveErrs >= HEARTBEAT_KILL_POLLS) {
+            // The CLI lost its own connection to the API -- this proves
+            // nothing about the server-side deployment, which may still be
+            // running (and billing) fine. Stop watching, but never tear it
+            // down or report it as failed based purely on a client-side
+            // connectivity gap: that decision belongs to the user, via
+            // `badgr down`, once they've checked real status/logs.
             tearing = true;
             stopTicker();
-            await onTeardown('heartbeat-lost');
-            return { status: 'failed', reason: 'heartbeat-lost', exitCode: null, runtimeMs: elapsedMs, failureType: 'infrastructure' };
+            return { status: 'unknown', reason: 'heartbeat-lost', exitCode: null, runtimeMs: elapsedMs, failureType: null };
           }
         }
         continue;
@@ -394,10 +407,10 @@ async function attachToJob(config, depId, { chalk, maxRuntimeMs = null, maxCost 
 
 // Known badgr run flags — used to detect broken shell line continuation.
 const _KNOWN_RUN_FLAGS = new Set([
-  '--gpu', '--target', '--image', '--count', '--region', '--tier', '--smoke', '--max-price', '--name',
+  '--gpu', '--gpu-strict', '--target', '--image', '--count', '--region', '--tier', '--funding', '--smoke', '--max-price', '--name', '--idempotency-key',
   '--detach', '--no-detach', '--fallback', '--no-fallback', '--strict-capacity',
   '--no-expanded-search', '--max-runtime', '--max-cost', '--min-vram', '--gpu-memory',
-  '--cpu', '--memory', '--no-gpu', '--env',
+  '--cpu', '--memory', '--min-disk', '--no-gpu', '--env',
   '--dry-run', '--cmd', '--save', '--workspace',
   '--output', '--checkpoint', '--retry-safe', '--resume-cmd', '--artifacts',
 ]);
@@ -492,7 +505,19 @@ export async function _uploadCodeZip(config, dirPath, chalk) {
 
 export async function runCommand(config, args, chalk, opts = {}) {
   const isLaunch = Boolean(opts.isLaunch);
-  const maxCostIsDefault = Boolean(opts.maxCostIsDefault);
+  const cmdLabel = isLaunch ? 'launch' : 'run';
+  // `--help`/`-h` isn't a flag this parser's while-loop recognizes (see
+  // parseRunArgs below), so without this guard it falls into `positional`
+  // and gets treated as the literal command to execute -- silently
+  // provisioning a real, billing GPU job instead of showing usage. Checked
+  // before any parsing/provisioning, mirroring serveCommand's existing guard.
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log(`Usage: badgr ${cmdLabel} <path-or-github-url> --cmd "<command>" --max-cost <usd>`);
+    console.log(`       badgr ${cmdLabel} --image <image> --cmd "<command>" --max-cost <usd>`);
+    console.log(`       badgr ${cmdLabel} <command> [args...] --gpu <type> --max-cost <usd>`);
+    return;
+  }
+  let maxCostIsDefault = Boolean(opts.maxCostIsDefault);
   // Real argv array for a code-source job's command — set only by internal
   // callers (badgr launch's agent workloads), never parsed from a shell
   // string. Passed to the backend as command_argv, which the worker always
@@ -554,7 +579,10 @@ export async function runCommand(config, args, chalk, opts = {}) {
 
   // Local paths can be inspected on disk, so a missing --cmd doesn't have to be
   // an error — try to infer it (and output/checkpoint conventions) the same way
-  // `badgr detect .` would, before ever provisioning anything.
+  // `badgr detect .` would, before ever provisioning anything. A GitHub URL gets
+  // the same inference from its top-level file listing (detectGithub.js) — no
+  // clone, just the repo's directory listing plus the entrypoint/Dockerfile
+  // text, mirroring the local-path heuristics as closely as a remote repo allows.
   let detectionReport = null;
 
   if (isLocalPath && !flags.cmd) {
@@ -568,10 +596,23 @@ export async function runCommand(config, args, chalk, opts = {}) {
     if (!flags.checkpoint && detectionReport.checkpoints?.length) flags.checkpoint = detectionReport.checkpoints[0];
   }
 
+  if (isGitHubUrl && !flags.cmd) {
+    try {
+      detectionReport = await detectWorkloadFromGitHub(firstArg);
+    } catch {
+      detectionReport = null;
+    }
+    if (detectionReport?.command && detectionReport.confidence !== 'low') {
+      flags.cmd = detectionReport.command;
+      console.log(chalk.dim(`\n  Detected command (${detectionReport.confidence} confidence): ${detectionReport.command}`));
+      console.log(chalk.dim(`  Workload: ${workloadTypeLabel(detectionReport.workloadType)}  •  --cmd to override`));
+    }
+  }
+
   // Detection couldn't confidently name a command — ask for just that one
   // missing essential (interactively, if we have a terminal to ask on).
-  if (isLocalPath && !flags.cmd && process.stdin.isTTY && process.stdout.isTTY) {
-    console.log(chalk.dim(`\n  Badgr couldn't confidently detect a command to run in ${path.resolve(firstArg)}.`));
+  if (isCodeSource && !flags.cmd && process.stdin.isTTY && process.stdout.isTTY) {
+    console.log(chalk.dim(`\n  Badgr couldn't confidently detect a command to run in ${isLocalPath ? path.resolve(firstArg) : firstArg}.`));
     try {
       const { input } = await import('@inquirer/prompts');
       const answer = await input({
@@ -656,6 +697,11 @@ export async function runCommand(config, args, chalk, opts = {}) {
     process.exitCode = 1;
     return;
   }
+  if (flags.funding !== undefined && !['paid', 'subsidized'].includes(flags.funding.toLowerCase())) {
+    console.error(chalk.red('  ✗ --funding must be "paid" or "subsidized"'));
+    process.exitCode = 1;
+    return;
+  }
   if (flags.cpuRaw !== undefined && (!Number.isFinite(flags.cpu) || flags.cpu < 1 || !Number.isInteger(flags.cpu))) {
     console.error(chalk.red(`  ✗ --cpu must be a positive whole number of cores, got: ${flags.cpuRaw}`));
     process.exitCode = 1;
@@ -699,25 +745,22 @@ export async function runCommand(config, args, chalk, opts = {}) {
     if (flags.maxRuntime === undefined) flags.maxRuntime = SMOKE_MAX_RUNTIME_MINUTES;
   }
 
-  if (!flags.maxCost && !flags.dryRun && isLocalPath && process.stdin.isTTY && process.stdout.isTTY) {
-    try {
-      const { input } = await import('@inquirer/prompts');
-      const answer = await input({
-        message: 'What max cost ($) should cap this run?',
-        default: '5',
-        validate: v => (Number.isFinite(parseFloat(v)) && parseFloat(v) > 0) ? true : 'Enter a number greater than 0',
-      });
-      flags.maxCost = parseFloat(answer);
-    } catch {
-      // fall through to the hard error below
-    }
-  }
+  // Default max-runtime of 60 minutes — always applied unless overridden.
+  // Defined here (ahead of its other use below) because the --max-cost
+  // default computed next needs an effective runtime to size against.
+  const DEFAULT_JOB_RUNTIME_MIN = 60;
 
+  // --max-cost is optional: when omitted (and not a dry run), compute a
+  // conservative safe-ceiling default from the requested GPU tier and
+  // max-runtime rather than blocking on a prompt or a hard error — an
+  // explicit --max-cost always overrides this.
   if (!flags.maxCost && !flags.dryRun) {
-    console.error(chalk.red('\n  ✗ --max-cost is required for run workloads.\n'));
-    console.error(chalk.dim('  Example: badgr run --gpu RTX_4090 --image node:20 --max-cost 5 -- node script.js\n'));
-    process.exitCode = 1;
-    return;
+    flags.maxCost = computeDefaultMaxCost({
+      gpuTier: flags.gpu,
+      maxRuntimeMinutes: flags.maxRuntime ?? DEFAULT_JOB_RUNTIME_MIN,
+      noGpu: flags.noGpu,
+    });
+    maxCostIsDefault = true;
   }
 
   // commandArgv is set when -- separator was used; fall back to positional for legacy syntax.
@@ -730,12 +773,25 @@ export async function runCommand(config, args, chalk, opts = {}) {
         : (positional.length > 0 ? positional : undefined));
   const cmdStr = isCodeSource ? (flags.cmd || '') : (command ? command.join(' ') : '');
   const isSmoke = !isCodeSource && cmdStr.length < 80 && /print\s*\(|['"]hello/i.test(cmdStr);
-  const inferredImage = isSmoke ? 'python:3.11-alpine' : undefined; // code-source flows use runner image
-  const image = flags.image || (command && !isCodeSource ? (isSmoke ? 'python:3.11-alpine' : undefined) : undefined);
+  const inferredImage = isSmoke ? 'python:3.11-alpine@sha256:d9368b3a5ac59afea7b5d4f2e2aea0941dbf9fdee9c369c5bec00b98244bc929' : undefined; // code-source flows use runner image
+  const image = flags.image || (command && !isCodeSource ? (isSmoke ? 'python:3.11-alpine@sha256:d9368b3a5ac59afea7b5d4f2e2aea0941dbf9fdee9c369c5bec00b98244bc929' : undefined) : undefined);
   const detach       = flags.detach || false;
 
-  // Default max-runtime of 60 minutes — always applied unless overridden.
-  const DEFAULT_JOB_RUNTIME_MIN = 60;
+  // Flow 3 (raw command in a caller-given image): `badgr run --image X
+  // --cmd Y` with no local/GitHub source and no positional/`--` command.
+  // Previously flags.cmd was silently never used here at all outside a
+  // code-source flow -- the request reached the backend with no command,
+  // which (with an explicit image but no command) ran badgr-job-runner
+  // with nothing to execute (live-diagnosed regression: `badgr run --image
+  // ollama/ollama:0.32.1 --cmd "..."` never ran the given command). Wrap
+  // the same way badgr serve's own raw --cmd path does (serve.js:
+  // ['bash', '-lc', flags.cmd]) and flag it explicitly via raw_command so
+  // the backend runs `image` directly instead of substituting the runner
+  // image (see RunBody.raw_command's own docstring for why this is an
+  // explicit opt-in, not the new default for every image+command caller).
+  const isRawImageCommand = !isCodeSource && !command && Boolean(flags.image) && Boolean(flags.cmd);
+  const rawCommand = isRawImageCommand ? ['bash', '-lc', flags.cmd] : undefined;
+
   const isDefaultRuntime = flags.maxRuntime === undefined;
   const effectiveMaxRuntime = flags.maxRuntime ?? DEFAULT_JOB_RUNTIME_MIN;
   const maxRuntimeMs = effectiveMaxRuntime * 60 * 1000;
@@ -808,6 +864,7 @@ export async function runCommand(config, args, chalk, opts = {}) {
     if (flags.resumeCmd)  console.log(`  ${chalk.bold('Resume cmd:')}   ${flags.resumeCmd}`);
     if (flags.artifacts?.length) console.log(`  ${chalk.bold('Artifacts:')}    ${flags.artifacts.join(', ')}`);
     if (!isLaunch) console.log(`  ${chalk.bold('Tier:')}         ${formatTierLabel(effectiveTier)}`);
+    if (flags.funding) console.log(`  ${chalk.bold('Funding:')}      ${flags.funding.toLowerCase()}`);
     if (smokeMode)  console.log(`  ${chalk.bold('Routing:')}      cheapest compatible (smoke mode)`);
 
     // Upload-size estimate is GPU-job-specific (spec: "badgr run ... upload
@@ -915,7 +972,7 @@ export async function runCommand(config, args, chalk, opts = {}) {
   function buildBody(gpuOverride, tierOverride) {
     const effectiveRegion = flags.region ? flags.region.toUpperCase() : undefined;
     return {
-      ...(command ? { command } : {}),
+      ...(rawCommand ? { command: rawCommand, raw_command: true } : (command ? { command } : {})),
       ...(image ? { image } : {}),
       gpu: gpuOverride || gpu || 'auto',
       ...(isLaunch ? { compute: 'cpu' } : {}),
@@ -923,11 +980,22 @@ export async function runCommand(config, args, chalk, opts = {}) {
       ...(flags.minVram ? { min_vram: flags.minVram } : {}),
       ...(flags.cpu ? { cpu: flags.cpu } : {}),
       ...(flags.memory ? { memory_gb: flags.memory } : {}),
+      ...(flags.minDiskGb ? { min_disk_gb: flags.minDiskGb } : {}),
       gpu_count: flags.count || 1,
       ...(effectiveRegion ? { region: effectiveRegion } : {}),
       max_price_per_hour: flags.maxPrice,
       name: flags.name,
+      ...(flags.idempotencyKey ? { idempotency_key: flags.idempotencyKey } : {}),
       tier: tierOverride || effectiveTier,
+      // 'paid' forces the normal paid-provider pool even for an admin
+      // account (overriding that account's server-side subsidized
+      // default); 'subsidized' requests the AWS-credits-only path
+      // directly — the server enforces admin-only for that value (see
+      // _resolve_admin_execution_defaults in run_serve_routes.py). Omit
+      // to get today's behavior: normal paid routing for everyone, or
+      // the admin default for an admin account with nothing else set.
+      ...(flags.funding ? { funding_tier: flags.funding.toLowerCase() } : {}),
+      ...(flags.gpuStrict ? { gpu_strict: true } : {}),
       ...(smokeMode ? { routing: 'cheapest' } : {}),
       ...(Object.keys(envObj).length > 0 ? { env: envObj } : {}),
       max_runtime_seconds: effectiveMaxRuntime * 60,
@@ -954,7 +1022,7 @@ export async function runCommand(config, args, chalk, opts = {}) {
       effectiveTier,
       chalk,
       { thing: 'job', cmd: cmdName },
-      { allowTier2Fallback: !flags.noFallback, singleAttempt: smokeMode },
+      { allowTier2Fallback: !flags.noFallback, singleAttempt: smokeMode, adoptOnTimeout: true },
     );
   } catch (err) {
     if (err.isPaymentRequired) {
@@ -1057,7 +1125,6 @@ export async function runCommand(config, args, chalk, opts = {}) {
     const stageLabels = {
       'max-runtime':    'Stopped — runtime cap reached',
       'max-cost':       'Stopped — spend cap reached',
-      'heartbeat-lost': 'Failed — lost connection to machine',
       'interrupted':    'Stopped',
     };
 
@@ -1142,6 +1209,26 @@ export async function runCommand(config, args, chalk, opts = {}) {
 
   // 'capped' = max-runtime or max-cost path; teardown() already printed the full summary
   if (finalStatus === 'capped') {
+    process.exitCode = 1;
+    return;
+  }
+
+  // 'unknown' = the CLI lost its own connection to the API (heartbeat-lost)
+  // -- the deployment was never torn down and may still be running
+  // server-side, so this must not be presented as a failure.
+  if (finalStatus === 'unknown') {
+    updateReceipt(rcptId, { status: 'unknown' });
+    console.log();
+    console.log(chalk.yellow('  Lost connection to Badgr while watching this run.'));
+    console.log(chalk.dim('  The deployment may still be running server-side.'));
+    console.log();
+    console.log(`  ${chalk.bold('Deployment:')} ${dep.deployment_id}`);
+    console.log(`  ${chalk.bold('Check:')}`);
+    console.log(chalk.dim(`    badgr status ${dep.deployment_id}`));
+    console.log(chalk.dim(`    badgr logs ${dep.deployment_id}`));
+    console.log(`  ${chalk.bold('Stop:')}`);
+    console.log(chalk.dim(`    badgr down ${dep.deployment_id}`));
+    console.log();
     process.exitCode = 1;
     return;
   }

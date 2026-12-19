@@ -219,10 +219,16 @@ describe('serveCommand — alias expansion', () => {
     expect(body.gpu).toBe('H100');
   });
 
-  it('rejects --max-cost missing for alias (same as non-alias)', async () => {
-    await serveCommand(config, ['qwen-7b'], chalk);
-    expect(process.exitCode).toBe(1);
-    expect(fallback.callWithFallback).not.toHaveBeenCalled();
+  it('computes a default --max-cost for an alias with no flags (same as non-alias)', async () => {
+    fallback.callWithFallback.mockResolvedValue(makeServeDep());
+    global.fetch = vi.fn().mockResolvedValue({ ok: true });
+
+    await serveCommand(config, ['qwen-7b', '--no-wait'], chalk);
+
+    expect(fallback.callWithFallback).toHaveBeenCalled();
+    const bodyFn = fallback.callWithFallback.mock.calls[0][2];
+    const body = bodyFn(null);
+    expect(body.max_cost_usd).toBeGreaterThan(0);
   });
 
   it('alias auto-sets RTX_4090 but --gpu flag overrides it', async () => {

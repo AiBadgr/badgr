@@ -9,7 +9,7 @@ export const TEMPLATES = [
     title:       'ComfyUI',
     description: 'Stable Diffusion image generation with ComfyUI node editor',
     type:        'endpoint',
-    image:       process.env.COMFYUI_IMAGE || 'yanwk/comfyui-boot:cu126-megapak',
+    image:       process.env.COMFYUI_IMAGE || 'yanwk/comfyui-boot:cu126-megapak@sha256:17408d9c8db3b52d3c4ba224ebea86df6abb1d5c24a3a4e6843ef6ec57e396f8',
     gpu:         'RTX_4090',
     gpu_count:   1,
     port:        8188,
@@ -143,10 +143,10 @@ export const TEMPLATES = [
     title:       'llama.cpp Server',
     description: 'Fast quantised (GGUF) model inference via llama.cpp HTTP server',
     type:        'endpoint',
-    image:       'michaelmanleyx/llama-cpp:server-cuda',
+    image:       'michaelmanleyx/llama-cpp:server-cuda@sha256:58f61a5dd0d04d997cecb1937c5f3e281715c87ffafa1335be7fc3272baceef0',
     gpu:         'RTX_4090',
     gpu_count:   1,
-    port:        8080,
+    port:        8000,
     health_path: '/health',
     min_vram_gb: 8,
     env: {
@@ -524,6 +524,12 @@ export const BLESSED_COMFY_WORKFLOWS = {
     gpu_type:    'RTX_4090',
     output_type: 'images',
   },
+  'qwen-image-edit': {
+    description: 'Qwen-Image-Edit-2511 image editing from a source image + instruction',
+    gpu_type:    'RTX_4090',
+    output_type: 'images',
+    requires_image: true,
+  },
 };
 
 /**
@@ -545,6 +551,14 @@ export function buildTemplateFlags(template, overrides) {
   if (overrides.name)             args.push('--name', overrides.name);
   if (overrides.noWait)           args.push('--no-wait');
   if (overrides.persistent)       args.push('--persistent');
+  if (overrides.detach)           args.push('--detach');
+  if (overrides.minDiskGb != null)      args.push('--min-disk', String(overrides.minDiskGb));
+  // `badgr run` parses none of these, so only `badgr serve` (endpoint) templates receive them.
+  if (template.type === 'endpoint') {
+    if (overrides.yes)                    args.push('--yes');
+    if (overrides.startupTimeout != null) args.push('--startup-timeout', String(overrides.startupTimeout));
+    if (overrides.idleTimeout != null)    args.push('--idle-timeout', String(overrides.idleTimeout));
+  }
   if (overrides.vllmArgs?.length) {
     for (const a of overrides.vllmArgs) args.push('--vllm-arg', a);
   }
@@ -578,6 +592,13 @@ export function parseTemplateOverrides(args) {
     if (a === '--name')        { overrides.name = args[++i]; i++; continue; }
     if (a === '--no-wait')     { overrides.noWait = true; i++; continue; }
     if (a === '--persistent')  { overrides.persistent = true; i++; continue; }
+    // Forwarded to the expanded `badgr serve` / `badgr run` args. Without these the duplicate guard's
+    // "add --yes to this command" advice could never take effect through `template`.
+    if (a === '--yes' || a === '-y') { overrides.yes = true; i++; continue; }
+    if (a === '--detach' || a === '--async') { overrides.detach = true; i++; continue; }
+    if (a === '--startup-timeout') { overrides.startupTimeout = parseInt(args[++i], 10); i++; continue; }
+    if (a === '--idle-timeout')    { overrides.idleTimeout = parseInt(args[++i], 10); i++; continue; }
+    if (a === '--min-disk')        { overrides.minDiskGb = parseInt(args[++i], 10); i++; continue; }
     if (a === '--env') {
       const kv = args[++i]; i++;
       const idx = kv.indexOf('=');

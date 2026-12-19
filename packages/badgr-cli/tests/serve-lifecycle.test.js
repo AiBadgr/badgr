@@ -40,6 +40,10 @@ vi.mock('../src/api.js', () => ({
   terminateDeployment: vi.fn().mockResolvedValue({}),
   listDeployments:     vi.fn().mockResolvedValue({ deployments: [], count: 0 }),
   getCapacityPreview:  vi.fn().mockResolvedValue({ matches: [], alternatives: [] }),
+  getDeploymentLogs:   vi.fn().mockResolvedValue({ logs: [] }),
+  // Timeout-recovery helpers (see launch-timeout-recovery.test.js for their real behavior).
+  isClientTimeout:        vi.fn(() => false),
+  recoverTimedOutLaunch:  vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock('../src/store.js', () => ({
@@ -272,6 +276,46 @@ describe('deployment fails during startup', () => {
     expect(errLines).toContain('Class: container_start_failed');
     expect(errLines).toContain('Next: Check the image and command, then retry.');
   });
+
+  it('prints the customer-safe attempts/result block from /logs, without provider internals', async () => {
+    api.callApi
+      .mockResolvedValueOnce(makeServeDep())
+      .mockResolvedValueOnce({ status: 'running' })
+      .mockResolvedValueOnce({
+        status: 'failed', error: 'no_capacity',
+        failure_class: 'provider_capacity_failed',
+        next_action: 'Try again shortly.',
+      });
+    api.getDeploymentLogs.mockResolvedValueOnce({
+      logs: [
+        'Job accepted',
+        'Could not start endpoint',
+        '',
+        'Attempts:',
+        '  1. FAILED — quota_unavailable',
+        '  2. FAILED — capacity_unavailable',
+        '',
+        'Result:',
+        '  CAPACITY_EXHAUSTED',
+        '  Attempts: 2',
+        '  Spend: $0.00',
+        '  Teardown: confirmed',
+        '[dep-serve-001] status=failed',
+      ],
+    });
+
+    const p = serveCommand(config, ['meta-llama/Llama-3.1-8B-Instruct', '--max-cost', '5'], chalk);
+    await vi.advanceTimersByTimeAsync(10000);
+    await p;
+
+    const errLines = console.error.mock.calls.flat().join('\n');
+    expect(errLines).toContain('Could not start endpoint');
+    expect(errLines).toContain('1. FAILED — quota_unavailable');
+    expect(errLines).toContain('CAPACITY_EXHAUSTED');
+    expect(errLines).toContain('Teardown: confirmed');
+    expect(errLines).not.toContain('runpod');
+    expect(errLines).not.toContain('status=failed');
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -380,6 +424,56 @@ describe('--no-wait flag', () => {
   });
 });
 
+describe('--detach before the endpoint exists', () => {
+  it('is an accepted launch (exit 0), not a "no endpoint URL" failure', async () => {
+    api.callApi.mockResolvedValueOnce(makeServeDep({ status: 'provisioning', endpoint_url: undefined, openai_base_url: undefined }));
+
+    const p = serveCommand(config, ['meta-llama/Llama-3.1-8B-Instruct', '--detach', '--max-cost', '5'], chalk);
+    await vi.advanceTimersByTimeAsync(100);
+    await p;
+
+    const out = console.log.mock.calls.map((c) => c.join(' ')).join('\n');
+    expect(out).toContain('Launch accepted. Deployment: dep-serve-001');
+    expect(out).toContain('badgr down dep-serve-001');
+    expect(console.error).not.toHaveBeenCalled();
+    expect(process.exitCode).toBeFalsy();
+  });
+
+  it('without --detach a missing endpoint URL is still an error', async () => {
+    api.callApi.mockResolvedValueOnce(makeServeDep({ status: 'provisioning', endpoint_url: undefined, openai_base_url: undefined }));
+
+    const p = serveCommand(config, ['meta-llama/Llama-3.1-8B-Instruct', '--max-cost', '5'], chalk);
+    await vi.advanceTimersByTimeAsync(100);
+    await p;
+
+    expect(process.exitCode).toBe(1);
+  });
+});
+
+describe('--detach / --async flag', () => {
+  for (const flag of ['--detach', '--async']) {
+    it(`${flag} returns right after accept and prints id plus status/logs/down commands`, async () => {
+      api.callApi.mockResolvedValueOnce(makeServeDep());
+      const p = serveCommand(config, ['meta-llama/Llama-3.1-8B-Instruct', flag, '--max-cost', '5'], chalk);
+      await vi.advanceTimersByTimeAsync(100);
+      await p;
+
+      expect(api.callApi).toHaveBeenCalledTimes(1);
+      const out = console.log.mock.calls.map(c => c.join(' ')).join('\n');
+      expect(out).toContain('dep-serve-001');
+      expect(out).toContain('badgr status');
+      expect(out).toContain('badgr logs dep-serve-001 --follow');
+      expect(out).toContain('badgr down dep-serve-001');
+      expect(process.exitCode).toBeFalsy();
+    });
+  }
+
+  it('parses --detach and --async as noWait', () => {
+    expect(parseServeArgs(['m/x', '--detach']).flags).toMatchObject({ detach: true, noWait: true });
+    expect(parseServeArgs(['m/x', '--async']).flags).toMatchObject({ detach: true, noWait: true });
+  });
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 7. Custom image health check behaviour
 // ─────────────────────────────────────────────────────────────────────────────
@@ -470,6 +564,23 @@ describe('custom image health check', () => {
     expect(body.idle_timeout_minutes).toBeUndefined();
   });
 
+  it('prints the per-endpoint key for an Ollama endpoint too (the gateway enforces it; it is shown only once)', async () => {
+    api.callApi
+      .mockResolvedValueOnce(makeServeDep({ model: 'qwen2.5:0.5b', endpoint_api_key: 'bge_ollama_key_xyz' }))
+      .mockResolvedValueOnce({ status: 'running' })
+      .mockResolvedValueOnce(readyStatus());
+
+    const lines = [];
+    console.log.mockImplementation((...args) => lines.push(args.join(' ')));
+
+    const p = serveCommand(config, ['qwen2.5:0.5b', '--runtime', 'ollama', '--max-cost', '5'], chalk);
+    await vi.advanceTimersByTimeAsync(5000);
+    await p;
+
+    expect(lines.find(l => l.includes('API key:'))).toContain('bge_ollama_key_xyz');
+    expect(lines.join('\n')).toContain('Authorization: Bearer');
+  });
+
   it('prints the per-endpoint API key exactly once when the backend returns one', async () => {
     api.callApi
       .mockResolvedValueOnce(makeServeDep({ endpoint_api_key: 'bge_test_key_xyz' }))
@@ -507,6 +618,29 @@ describe('custom image health check', () => {
     expect(curlLine).not.toContain('/chat/completions');
     expect(lines.some(l => l.includes('client.completions.create'))).toBe(true);
     expect(lines.some(l => l.includes('client.chat.completions.create'))).toBe(false);
+  });
+
+  // vLLM's OpenAI-compatible server nests every route under /v1 -- a curl
+  // example or OpenAI-SDK base_url missing it 404s against the real
+  // endpoint. `.toContain('/completions')` above also passes for a bare
+  // "/completions" with no "/v1", so it alone wouldn't have caught that.
+  it('prefixes the curl example and SDK base_url with /v1', async () => {
+    api.callApi
+      .mockResolvedValueOnce(makeServeDep({ model: 'facebook/opt-125m', endpoint_api_key: 'bge_test_key_xyz' }))
+      .mockResolvedValueOnce({ status: 'running' })
+      .mockResolvedValueOnce(readyStatus({ supports_completions: true, supports_chat_completions: false }));
+
+    const lines = [];
+    console.log.mockImplementation((...args) => lines.push(args.join(' ')));
+
+    const p = serveCommand(config, ['facebook/opt-125m', '--max-cost', '5'], chalk);
+    await vi.advanceTimersByTimeAsync(5000);
+    await p;
+
+    const curlLine = lines.find(l => l.includes('curl '));
+    expect(curlLine).toContain('/v1/completions');
+    const sdkLine = lines.find(l => l.includes('base_url='));
+    expect(sdkLine).toMatch(/base_url="[^"]*\/v1"/);
   });
 
   it('still shows the chat-completions example when the model has a chat template', async () => {
@@ -698,6 +832,20 @@ describe('missing endpoint URL guard', () => {
       status: 'no_endpoint_url',
     }));
   });
+
+  it('still shows the endpoint key and that billing continues (the deployment keeps running server-side)', async () => {
+    api.callApi.mockResolvedValueOnce(makeServeDep({ endpoint_url: null, openai_base_url: null }));
+
+    await serveCommand(config, ['Qwen/Qwen2.5-0.5B-Instruct', '--max-cost', '5'], chalk);
+
+    const out = console.log.mock.calls.flat().join('\n');
+    const sentBody = api.callApi.mock.calls.find(c => c[1]?.method === 'POST')[1].body;
+    const key = (typeof sentBody === 'string' ? JSON.parse(sentBody) : sentBody).endpoint_api_key;
+    expect(key).toMatch(/^bge_/);
+    expect(out).toContain(key);                       // the only copy of the key is the one the client generated
+    expect(out).toContain('billing continues');
+    expect(out).toContain('badgr down');
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -705,6 +853,12 @@ describe('missing endpoint URL guard', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('input validation for serve', () => {
+  it('prints help without submitting an endpoint', async () => {
+    await serveCommand(config, ['placeholder', '--help', '--max-cost', '1'], chalk);
+    expect(api.callApi).not.toHaveBeenCalled();
+    expect(console.log.mock.calls.flat().join('\n')).toContain('Usage: badgr serve');
+  });
+
   it('rejects missing model and --image', async () => {
     await serveCommand(config, [], chalk);
     expect(api.callApi).not.toHaveBeenCalled();
@@ -864,7 +1018,7 @@ describe('--runtime llama.cpp', () => {
     await p;
 
     const body = api.callApi.mock.calls[0][1].body;
-    expect(body.image).toBe('michaelmanleyx/llama-cpp:server-cuda');
+    expect(body.image).toBe('michaelmanleyx/llama-cpp:server-cuda@sha256:58f61a5dd0d04d997cecb1937c5f3e281715c87ffafa1335be7fc3272baceef0');
     expect(body.env.LLAMA_ARG_HF_REPO).toBe(HF_REPO);
     expect(body.env.LLAMA_ARG_HF_FILE).toBe(HF_FILE);
     expect(body.model).toBeUndefined();
@@ -912,6 +1066,94 @@ describe('--runtime llama.cpp', () => {
     expect(body.env.LLAMA_ARG_HF_FILE).toBe(HF_FILE);
     expect(body.env.CTX_SIZE).toBe('8192');
   });
+
+  it('auto-infers --runtime llama.cpp from --hf-repo/--hf-file alone', async () => {
+    // --no-wait: only POST /serve called (1 mock needed)
+    api.callApi.mockResolvedValueOnce(makeServeDep());
+
+    const p = serveCommand(
+      config,
+      ['--hf-repo', HF_REPO, '--hf-file', HF_FILE, '--max-cost', '10', '--no-wait'],
+      chalk,
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    await p;
+
+    const body = api.callApi.mock.calls[0][1].body;
+    expect(body.image).toBe('michaelmanleyx/llama-cpp:server-cuda@sha256:58f61a5dd0d04d997cecb1937c5f3e281715c87ffafa1335be7fc3272baceef0');
+    expect(body.env.LLAMA_ARG_HF_REPO).toBe(HF_REPO);
+    expect(body.env.LLAMA_ARG_HF_FILE).toBe(HF_FILE);
+    expect(process.exitCode).toBeFalsy();
+  });
+
+  it('auto-inferred runtime still requires both --hf-repo and --hf-file', async () => {
+    await serveCommand(config, ['--hf-repo', HF_REPO, '--max-cost', '10'], chalk);
+    expect(process.exitCode).toBe(1);
+    expect(api.callApi).not.toHaveBeenCalled();
+  });
+
+  it('auto-inferred runtime still requires --hf-repo when only --hf-file is given', async () => {
+    await serveCommand(config, ['--hf-file', HF_FILE, '--max-cost', '10'], chalk);
+    expect(process.exitCode).toBe(1);
+    expect(api.callApi).not.toHaveBeenCalled();
+  });
+
+  it('adopts a still-provisioning deployment named by a 503 PROVISIONING_TIMEOUT instead of failing or submitting twice', async () => {
+    const timeout = Object.assign(new Error('503'), {
+      httpStatus: 503,
+      errorData: { code: 'PROVISIONING_TIMEOUT', message: 'GPU provisioning is continuing.', deployment_id: 'dep-late' },
+    });
+    api.callApi
+      .mockRejectedValueOnce(timeout)
+      .mockResolvedValueOnce(makeServeDep({ deployment_id: 'dep-late' }));
+
+    const p = serveCommand(config, ['facebook/opt-125m', '--max-cost', '5', '--no-wait'], chalk);
+    await vi.advanceTimersByTimeAsync(5000);
+    await p;
+
+    const paths = api.callApi.mock.calls.map(c => c[0]);
+    expect(paths.filter(x => x === '/serve')).toHaveLength(1);           // never a second billable launch
+    expect(paths).toContain('/deployments/dep-late');                     // followed the one that exists
+    expect(process.exitCode).toBeFalsy();
+  });
+
+  it('does not override an explicit non-llama.cpp --runtime (e.g. ollama)', async () => {
+    // --no-wait: only POST /serve called (1 mock needed)
+    api.callApi.mockResolvedValueOnce(makeServeDep({ model: 'qwen2.5:7b' }));
+
+    const p = serveCommand(
+      config,
+      ['qwen2.5:7b', '--runtime', 'ollama', '--max-cost', '10', '--no-wait'],
+      chalk,
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    await p;
+
+    const body = api.callApi.mock.calls[0][1].body;
+    expect(body.runtime).toBe('ollama');
+    expect(body.image).not.toBe('michaelmanleyx/llama-cpp:server-cuda@sha256:58f61a5dd0d04d997cecb1937c5f3e281715c87ffafa1335be7fc3272baceef0');
+    expect(process.exitCode).toBeFalsy();
+  });
+
+  it('preserves --target resolution when llama.cpp is auto-inferred', async () => {
+    // --no-wait: only POST /serve called (1 mock needed)
+    api.callApi.mockResolvedValueOnce(makeServeDep());
+
+    const p = serveCommand(
+      config,
+      ['--hf-repo', HF_REPO, '--hf-file', HF_FILE, '--target', 'node_abc123', '--max-cost', '10', '--no-wait'],
+      chalk,
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    await p;
+
+    const body = api.callApi.mock.calls[0][1].body;
+    expect(body.image).toBe('michaelmanleyx/llama-cpp:server-cuda@sha256:58f61a5dd0d04d997cecb1937c5f3e281715c87ffafa1335be7fc3272baceef0');
+    expect(body.env.LLAMA_ARG_HF_REPO).toBe(HF_REPO);
+    expect(body.env.LLAMA_ARG_HF_FILE).toBe(HF_FILE);
+    expect(body.target).toEqual({ type: 'customer_node', node_id: 'node_abc123' });
+    expect(process.exitCode).toBeFalsy();
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -946,7 +1188,7 @@ describe('llama.cpp E2E smoke — tiny GGUF (ggml-org/tiny-llamas)', () => {
 
     // Correct image and env vars in the serve request
     const body = api.callApi.mock.calls[0][1].body;
-    expect(body.image).toBe('michaelmanleyx/llama-cpp:server-cuda');
+    expect(body.image).toBe('michaelmanleyx/llama-cpp:server-cuda@sha256:58f61a5dd0d04d997cecb1937c5f3e281715c87ffafa1335be7fc3272baceef0');
     expect(body.env.LLAMA_ARG_HF_REPO).toBe(TINY_REPO);
     expect(body.env.LLAMA_ARG_HF_FILE).toBe(TINY_FILE);
     expect(body.model).toBeUndefined();
@@ -1129,10 +1371,11 @@ describe('serve --dry-run', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 11. No --max-cost: terminal approval instead of silently inventing consent
+// 11. No --max-cost: a conservative default is computed, not a hard failure
+//     or an interactive prompt (locked spec: zero-flag `badgr serve <model>`)
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('missing --max-cost asks for approval in the terminal, never invents it', () => {
+describe('missing --max-cost computes a conservative default, never prompts or hard-fails', () => {
   let originalIsTTY;
   beforeEach(() => {
     originalIsTTY = process.stdin.isTTY;
@@ -1141,17 +1384,8 @@ describe('missing --max-cost asks for approval in the terminal, never invents it
     process.stdin.isTTY = originalIsTTY;
   });
 
-  it('non-interactive (no TTY): still hard-fails without provisioning, unchanged', async () => {
+  it('non-interactive (no TTY): a bare model with no flags still provisions with a computed cap', async () => {
     process.stdin.isTTY = false;
-    await serveCommand(config, ['meta-llama/Llama-3.1-8B-Instruct'], chalk);
-    expect(api.callApi).not.toHaveBeenCalled();
-    expect(store.addDeployment).not.toHaveBeenCalled();
-    expect(process.exitCode).toBe(1);
-  });
-
-  it('interactive: a numeric answer becomes the max-cost cap and provisioning proceeds', async () => {
-    process.stdin.isTTY = true;
-    __setReadlineAnswer('7.5');
     api.callApi
       .mockResolvedValueOnce(makeServeDep())
       .mockResolvedValueOnce({ status: 'running' })
@@ -1163,18 +1397,47 @@ describe('missing --max-cost asks for approval in the terminal, never invents it
 
     expect(process.exitCode).toBeFalsy();
     const [, body] = api.callApi.mock.calls[0];
-    expect(body.body.max_cost_usd).toBe(7.5);
+    expect(typeof body.body.max_cost_usd).toBe('number');
+    expect(body.body.max_cost_usd).toBeGreaterThan(0);
   });
 
-  it('interactive: "persistent" proceeds with no cap, none invented', async () => {
+  it('interactive TTY: still computes a default without prompting (no readline interaction)', async () => {
     process.stdin.isTTY = true;
-    __setReadlineAnswer('persistent');
     api.callApi
       .mockResolvedValueOnce(makeServeDep())
       .mockResolvedValueOnce({ status: 'running' })
       .mockResolvedValueOnce(readyStatus());
 
     const p = serveCommand(config, ['meta-llama/Llama-3.1-8B-Instruct'], chalk);
+    await vi.advanceTimersByTimeAsync(5000);
+    await p;
+
+    expect(process.exitCode).toBeFalsy();
+    const [, body] = api.callApi.mock.calls[0];
+    expect(body.body.max_cost_usd).toBeGreaterThan(0);
+  });
+
+  it('an explicit --max-cost always overrides the computed default', async () => {
+    api.callApi
+      .mockResolvedValueOnce(makeServeDep())
+      .mockResolvedValueOnce({ status: 'running' })
+      .mockResolvedValueOnce(readyStatus());
+
+    const p = serveCommand(config, ['meta-llama/Llama-3.1-8B-Instruct', '--max-cost', '7.5'], chalk);
+    await vi.advanceTimersByTimeAsync(5000);
+    await p;
+
+    const [, body] = api.callApi.mock.calls[0];
+    expect(body.body.max_cost_usd).toBe(7.5);
+  });
+
+  it('--persistent still runs with no cap, no default invented', async () => {
+    api.callApi
+      .mockResolvedValueOnce(makeServeDep())
+      .mockResolvedValueOnce({ status: 'running' })
+      .mockResolvedValueOnce(readyStatus());
+
+    const p = serveCommand(config, ['meta-llama/Llama-3.1-8B-Instruct', '--persistent'], chalk);
     await vi.advanceTimersByTimeAsync(5000);
     await p;
 
@@ -1183,13 +1446,27 @@ describe('missing --max-cost asks for approval in the terminal, never invents it
     expect(body.body.max_cost_usd).toBeUndefined();
   });
 
-  it('interactive: an empty or invalid answer still hard-fails, never defaults to a cap', async () => {
-    process.stdin.isTTY = true;
-    __setReadlineAnswer('');
-    await serveCommand(config, ['meta-llama/Llama-3.1-8B-Instruct'], chalk);
-    expect(api.callApi).not.toHaveBeenCalled();
-    expect(store.addDeployment).not.toHaveBeenCalled();
-    expect(process.exitCode).toBe(1);
+  it('a larger GPU tier computes a larger default cap than a smaller one', async () => {
+    api.callApi
+      .mockResolvedValueOnce(makeServeDep())
+      .mockResolvedValueOnce({ status: 'running' })
+      .mockResolvedValueOnce(readyStatus());
+    const p1 = serveCommand(config, ['meta-llama/Llama-3.1-8B-Instruct', '--gpu', 'RTX_3080'], chalk);
+    await vi.advanceTimersByTimeAsync(5000);
+    await p1;
+    const smallCap = api.callApi.mock.calls[0][1].body.max_cost_usd;
+    const callsAfterFirst = api.callApi.mock.calls.length;
+
+    api.callApi
+      .mockResolvedValueOnce(makeServeDep())
+      .mockResolvedValueOnce({ status: 'running' })
+      .mockResolvedValueOnce(readyStatus());
+    const p2 = serveCommand(config, ['meta-llama/Llama-3.1-8B-Instruct', '--gpu', 'H100'], chalk);
+    await vi.advanceTimersByTimeAsync(5000);
+    await p2;
+    const largeCap = api.callApi.mock.calls[callsAfterFirst][1].body.max_cost_usd;
+
+    expect(largeCap).toBeGreaterThan(smallCap);
   });
 });
 
@@ -1211,5 +1488,19 @@ describe('serve prints a management link to the deployment page', () => {
     const logged = console.log.mock.calls.flat().join('\n');
     expect(logged).toContain('Manage:');
     expect(logged).toContain('/dashboard/jobs/dep-serve-001');
+  });
+});
+
+describe('launch budget note', () => {
+  it('shows the current attempt and remaining shared budget while falling back', async () => {
+    const { launchBudgetNote } = await import('../src/progress.js');
+    expect(launchBudgetNote({
+      attempts: [{ outcome: 'image_pull_failed' }], budgetSec: 600, elapsedSec: 150,
+    })).toBe('attempt 2 (1 earlier offer did not work, last: image_pull_failed), 7m 30s of the 10m launch budget left');
+  });
+
+  it('says nothing on a first attempt with no explicit budget', async () => {
+    const { launchBudgetNote } = await import('../src/progress.js');
+    expect(launchBudgetNote({ attempts: null, budgetSec: null, elapsedSec: 10 })).toBeNull();
   });
 });

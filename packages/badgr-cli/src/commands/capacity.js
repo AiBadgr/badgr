@@ -12,9 +12,40 @@ function parseCapacityArgs(args) {
     if (args[i] === '--gpu')       { flags.gpu = args[++i]; i++; continue; }
     if (args[i] === '--region')    { flags.region = args[++i]; i++; continue; }
     if (args[i] === '--max-price') { flags.maxPrice = parseFloat(args[++i]); i++; continue; }
+    if (args[i] === '--count')     { flags.count = parseInt(args[++i], 10); i++; continue; }
+    if (args[i] === '--min-ram')   { flags.minRam = parseFloat(args[++i]); i++; continue; }
+    if (args[i] === '--min-vram')  { flags.minVram = parseFloat(args[++i]); i++; continue; }
     i++;
   }
   return flags;
+}
+
+// Renders the machine-spec line for one match, e.g.:
+//   8x GPU  256GB VRAM/GPU  same host  128 cores  2048GB RAM  25Gbps net
+// Only fields the provider actually reported are shown — no fabricated data.
+function formatSpecLine(m, chalk) {
+  const parts = [];
+  if (m.gpu_count && m.gpu_count > 1) parts.push(`${m.gpu_count}x GPU`);
+  if (m.gpu_vram_gb) parts.push(`${m.gpu_vram_gb}GB VRAM/GPU`);
+  if (m.same_host && m.gpu_count > 1) parts.push('same host');
+  if (m.nvlink) parts.push('NVLink');
+  if (m.cpu_cores) parts.push(`${m.cpu_cores} vCPU`);
+  if (m.system_ram_gb) parts.push(`${m.system_ram_gb}GB RAM`);
+  if (m.local_storage_gb) parts.push(`${m.local_storage_gb}GB storage`);
+  if (m.network_up_gbps || m.network_gbps) parts.push(`${m.network_up_gbps ?? m.network_gbps}Gbps net`);
+  if (m.rdma) parts.push('RDMA');
+  if (m.cuda_version) parts.push(`CUDA ${m.cuda_version}`);
+  if (parts.length === 0) return null;
+  return `      ${chalk.dim(parts.join('  ·  '))}`;
+}
+
+// Client-side filters over fields the API doesn't filter on itself (only
+// applied to a field when the match actually reports it — an offer with
+// unknown RAM is never dropped just because we don't know its RAM).
+function matchesSpecFilters(m, flags) {
+  if (flags.minRam !== undefined && m.system_ram_gb !== undefined && m.system_ram_gb < flags.minRam) return false;
+  if (flags.minVram !== undefined && m.gpu_vram_gb !== undefined && m.gpu_vram_gb < flags.minVram) return false;
+  return true;
 }
 
 export async function capacityCommand(config, args, chalk) {
@@ -35,6 +66,7 @@ export async function capacityCommand(config, args, chalk) {
       const params = new URLSearchParams();
       if (maxPrice !== undefined) params.set('max_price', String(maxPrice));
       if (flags.region) params.set('region', flags.region.toUpperCase());
+      if (flags.count) params.set('count', String(flags.count));
       data = await callApi(`/capacity/auto?${params}`, {
         apiKey: config.apiKey,
         baseUrl: config.baseUrl,
@@ -51,6 +83,8 @@ export async function capacityCommand(config, args, chalk) {
 
     console.log();
     console.log(`  ${chalk.bold('Cheapest available:')} ${chalk.cyan(data.gpu)} in ${data.region}   ${chalk.green('$' + data.price.toFixed(2) + '/hr')}`);
+    const bestSpecLine = formatSpecLine(data, chalk);
+    if (bestSpecLine) console.log(bestSpecLine);
     console.log();
     console.log(`  ${chalk.bold('Run now:')}`);
     console.log(chalk.cyan(`    badgr run python train.py`));
@@ -66,6 +100,7 @@ export async function capacityCommand(config, args, chalk) {
   const params = new URLSearchParams({ gpu });
   if (maxPrice !== undefined) params.set('max_price', String(maxPrice));
   if (flags.region) params.set('region', flags.region.toUpperCase());
+  if (flags.count) params.set('count', String(flags.count));
 
   console.log(chalk.bold(`\nCapacity: ${gpu}\n`));
   process.stdout.write(chalk.dim('  Checking...\n'));
@@ -81,11 +116,13 @@ export async function capacityCommand(config, args, chalk) {
     process.exit(1);
   }
 
-  const matches = data.matches ?? [];
+  const matches = (data.matches ?? []).filter((m) => matchesSpecFilters(m, flags));
   if (matches.length > 0) {
     console.log(chalk.bold('\n  Available now:\n'));
     for (const m of matches) {
       console.log(`    ${chalk.green('●')} ${m.gpu} in ${m.region}   ${chalk.green('$' + m.price.toFixed(2) + '/hr')}`);
+      const specLine = formatSpecLine(m, chalk);
+      if (specLine) console.log(specLine);
     }
     console.log();
     const regionFlag = flags.region ? ` --region ${flags.region.toUpperCase()}` : '';

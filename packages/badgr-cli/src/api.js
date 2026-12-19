@@ -1,17 +1,74 @@
+import { listDeployments as listLocalDeployments } from './store.js';
+import { SERVE_CONTRACT_HEADER, SERVE_CONTRACT_VERSION, unsupportedServeFields } from './serveContract.js';
+
 const DEBUG = process.env.BADGR_DEBUG === '1' || process.env.BADGR_DEBUG === 'true';
 
 function dbg(...args) {
   if (DEBUG) console.error('[badgr:debug]', ...args);
 }
 
-// Redact env values so secrets never appear in debug output.
-function redactBody(body) {
-  if (!body || !body.env || typeof body.env !== 'object') return body;
-  return { ...body, env: Object.fromEntries(Object.keys(body.env).map(k => [k, '***'])) };
+// Redact secrets so they never appear in debug output: env values, the endpoint key, and secret-looking command args.
+const SECRET_FLAG_RE = /^--(?:api[_-]?key|apikey|token|secret|password|authorization)$/i;
+const SECRET_INLINE_RE = /(--(?:api[_-]?key|token|secret|password)[=\s]+)\S+/gi;
+export function redactBody(body) {
+  if (!body || typeof body !== 'object') return body;
+  const out = { ...body };
+  if (out.env && typeof out.env === 'object') {
+    out.env = Object.fromEntries(Object.keys(out.env).map(k => [k, '***']));
+  }
+  if (out.endpoint_api_key) out.endpoint_api_key = '***';
+  if (Array.isArray(out.command)) {
+    let hide = false;
+    out.command = out.command.map((part) => {
+      const text = String(part);
+      if (hide) { hide = false; return '***'; }
+      if (SECRET_FLAG_RE.test(text)) { hide = true; return text; }
+      return text.replace(SECRET_INLINE_RE, '$1***');
+    });
+  }
+  return out;
 }
 
+/**
+ * Turn an API error payload into readable text. FastAPI returns validation failures (HTTP 422) as an
+ * array of { loc, msg } objects, which a template string prints as "[object Object]".
+ */
+export function formatErrorDetail(detail) {
+  if (detail == null) return '';
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    return detail.map(formatErrorDetail).filter(Boolean).join('; ');
+  }
+  if (typeof detail === 'object') {
+    if (typeof detail.msg === 'string') {
+      const loc = Array.isArray(detail.loc) ? detail.loc.filter((p) => p !== 'body' && p !== 'query').join('.') : '';
+      return loc ? `${loc}: ${detail.msg}` : detail.msg;
+    }
+    if (typeof detail.message === 'string') return detail.message;
+    try { return JSON.stringify(detail); } catch { return String(detail); }
+  }
+  return String(detail);
+}
+
+// Run and Serve launches go through the canonical Jobs API: POST /run and POST /serve are sent as
+// POST /jobs {kind: 'run' | 'serve', input: <the same body>}. The response carries the same fields those
+// endpoints returned, so callers are unchanged. /run/quote and every other path are untouched.
+const TYPED_LAUNCH_KIND = { '/run': 'run', '/serve': 'serve' };
+
 export async function callApi(path, { method = 'GET', apiKey, baseUrl, body, timeoutMs = 15_000 } = {}) {
-  const url = `${baseUrl}${path}`;
+  const launchKind = method === 'POST' ? TYPED_LAUNCH_KIND[path] : undefined;
+  const isServe = launchKind === 'serve';
+  if (isServe) {
+    const unsupported = unsupportedServeFields(body);
+    if (unsupported.length) {
+      throw new Error(`This CLI built a Serve request with field(s) outside its Serve contract: ${unsupported.join(', ')}. Nothing was launched.`);
+    }
+  }
+  const sentBody = launchKind ? { kind: launchKind, input: body } : body;
+  // The configured base URL already ends in /v1 (default https://aibadgr.com/v1): a caller passing a full
+  // '/v1/...' path (the agent Job path does) must not double it into /v1/v1/....
+  const apiPath = baseUrl.endsWith('/v1') && path.startsWith('/v1/') ? path.slice(3) : path;
+  const url = `${baseUrl}${launchKind ? '/jobs' : apiPath}`;
   const keyPreview = apiKey ? `${apiKey.slice(0, 4)}…` : '(not set)';
 
   dbg(`${method} ${url}`);
@@ -26,8 +83,9 @@ export async function callApi(path, { method = 'GET', apiKey, baseUrl, body, tim
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${apiKey}`,
+        ...(isServe ? { [SERVE_CONTRACT_HEADER]: String(SERVE_CONTRACT_VERSION) } : {}),
       },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: sentBody !== undefined ? JSON.stringify(sentBody) : undefined,
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (cause) {
@@ -60,7 +118,7 @@ export async function callApi(path, { method = 'GET', apiKey, baseUrl, body, tim
       dbg('Error response body:', rawBody);
       const json = JSON.parse(rawBody);
       errorData = json;
-      detail = json?.detail ?? json?.message ?? json?.error ?? rawBody;
+      detail = formatErrorDetail(json?.detail ?? json?.message ?? json?.error ?? rawBody);
     } catch {
       detail = rawBody || res.statusText || '';
     }
@@ -92,6 +150,7 @@ export async function callApi(path, { method = 'GET', apiKey, baseUrl, body, tim
     const err = new Error(`${method} ${path} → HTTP ${res.status}: ${detail}${hint}`);
     err.errorData = errorData;
     err.httpStatus = res.status;
+    err.isDuplicate = res.status === 409 && errorData?.code === 'DUPLICATE_SERVE';
     throw err;
   }
   return res.json();
@@ -169,6 +228,41 @@ export function getCapacityPreview(config, { gpu, region, maxPrice } = {}) {
   });
 }
 
+/**
+ * True when a launch call failed because the CLIENT stopped waiting, not because
+ * the backend refused it. POST /v1/serve is held open for the whole provisioning
+ * window; the client waits ~220s, but a cold multi-GB image pull or a slow GPU
+ * can take longer. The backend keeps provisioning (and billing) after the client
+ * gives up, so a client timeout must never be reported as "could not start".
+ */
+export function isClientTimeout(err) {
+  return /aborted due to timeout|TimeoutError|timed out/i.test(`${err?.name || ''} ${err?.message || ''}`);
+}
+
+/**
+ * After a client-side timeout, find the deployment the backend actually created: the deployments
+ * created since the launch began that satisfy `matchFn` and are not already recorded locally by another
+ * `badgr` process. Several concurrent launches of the same image match each other, so this adopts a
+ * deployment only when exactly one candidate remains. With more than one it does NOT guess (the old
+ * "newest one" rule handed a detached run another run's id); it reports the candidates through
+ * `onAmbiguous` so the caller can show them. Returns null when there is no single match.
+ */
+export async function recoverTimedOutLaunch(config, launchedAtMs, matchFn, { onAmbiguous } = {}) {
+  try {
+    const res = await listDeployments(config);
+    const since = launchedAtMs / 1000 - 5;
+    const claimed = new Set(listLocalDeployments().map(d => d.id));
+    const candidates = (res.deployments ?? [])
+      .filter(d => (d.created_at ?? 0) >= since && matchFn(d) && !claimed.has(d.deployment_id))
+      .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0));
+    if (candidates.length === 1) return candidates[0];
+    if (candidates.length > 1 && onAmbiguous) onAmbiguous(candidates);
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function serveModel(config, body) {
   return callApi('/serve', {
     method: 'POST',
@@ -207,6 +301,22 @@ export function disableNode(config, nodeId) {
 export function removeNode(config, nodeId) {
   return callApi(`/nodes/${encodeURIComponent(nodeId)}`, {
     method: 'DELETE', apiKey: config.apiKey, baseUrl: config.baseUrl,
+  });
+}
+
+// `badgr serve <script>`'s remote host-path validation (see
+// serveFromScript.js) — checks paths against the connected node's own
+// filesystem via its worker, not this CLI process's local one.
+export function checkNodePaths(config, nodeId, paths) {
+  return callApi(`/nodes/${encodeURIComponent(nodeId)}/check-paths`, {
+    method: 'POST', apiKey: config.apiKey, baseUrl: config.baseUrl,
+    body: { paths },
+  });
+}
+
+export function getNodeJob(config, nodeId, jobId) {
+  return callApi(`/nodes/${encodeURIComponent(nodeId)}/jobs/${encodeURIComponent(jobId)}`, {
+    apiKey: config.apiKey, baseUrl: config.baseUrl,
   });
 }
 
@@ -261,6 +371,16 @@ export async function terminateDeployment(config, deploymentId) {
 
 // Admin-only operations (badgr status --admin / badgr down --admin) live in
 // ./admin.js, not here -- see that file's header comment for why.
+
+export function getEndpointKey(config, deploymentId) {
+  return callApi(`/deployments/${deploymentId}/endpoint-key`, { apiKey: config.apiKey, baseUrl: config.baseUrl });
+}
+
+export function rotateEndpointKey(config, deploymentId) {
+  return callApi(`/deployments/${deploymentId}/endpoint-key/rotate`, {
+    method: 'POST', apiKey: config.apiKey, baseUrl: config.baseUrl, timeoutMs: 600_000,
+  });
+}
 
 export function restartDeployment(config, deploymentId) {
   return callApi(`/deployments/${deploymentId}/restart`, {

@@ -11,6 +11,7 @@ import { runCommand }        from './commands/run.js';
 import { launchCommand }     from './commands/launch.js';
 import { jobCommand }        from './commands/job.js';
 import { artifactsCommand }  from './commands/artifacts.js';
+import { recoverCommand }    from './commands/recover.js';
 import { serveCommand }      from './commands/serve.js';
 import { modelsCommand }     from './commands/models.js';
 import { capacityCommand }   from './commands/capacity.js';
@@ -30,36 +31,49 @@ import { detectCommand }     from './commands/detect.js';
 import { restartCommand }    from './commands/restart.js';
 import { rerunCommand }      from './commands/rerun.js';
 import { heartbeatCommand }  from './commands/heartbeat.js';
+import { keyCommand }        from './commands/key.js';
 import { pullCommand }       from './commands/pull.js';
 import { doctorCommand }     from './commands/doctor.js';
 import { checkCommand }      from './commands/check.js';
 import { diagnoseCommand }   from './commands/diagnose.js';
-import { connectCommand }    from './commands/connect.js';
+import { connectCommand, providerCommand }    from './commands/connect.js';
+import { appsCommand, appIdForLaunch, launchAppCommand } from './commands/apps.js';
+import { modelIdForLaunch, launchModelCommand } from './commands/launchModel.js';
+import { localCommand } from './commands/local.js';
 
 const HELP = `
 ${chalk.bold('badgr')} — run or serve GPU workloads from one command
 
 ${chalk.bold('COMMANDS')}
   ${chalk.cyan('badgr login')}               Open a browser to log in (or: badgr login --key <value>)
-  ${chalk.cyan('badgr connect <provider>')}  Credential setup (badgr connect anthropic/openai) — also prompted inline by badgr launch if missing
+  ${chalk.cyan('badgr connect')}  Protect this device from resource freezes (macOS); also: connect status|logs|resume|stop|uninstall
+  ${chalk.cyan('badgr connect private')}  Connect this device for your private jobs
+  ${chalk.cyan('badgr connect supply')}  Connect this device to supply Badgr compute
+  ${chalk.cyan('badgr provider add <provider>')}  Store AI provider credentials. Also: provider list, provider remove <provider>
   ${chalk.cyan('badgr check [path]')}        Validate a workload (project or workload.yaml) and check it against the local GPU — read-only, no login needed
   ${chalk.cyan('badgr detect <path>')}       Inspect a project and report the GPU job Badgr would run
   ${chalk.cyan('badgr run <command>')}       Run a one-off GPU job
+  ${chalk.cyan('badgr local')}  Open Badgr Local (control panel and local API). No account, no Ollama or Docker needed
+  ${chalk.cyan('badgr launch <model>')}  Serve a local model (for example qwen3:8b) and open the Badgr Local control panel. No account needed
   ${chalk.cyan('badgr launch cline|claude|codex|opencode|commandcode|playwright "<task>"')}  Run a coding/testing workload on a CPU VM — image + command auto-selected
   ${chalk.cyan('badgr launch <source> -- <command>')}  Advanced escape hatch: run any other command on a CPU VM
   ${chalk.cyan('badgr job <agent> "<instruction>" --check "<command>"')}  Bounded coding-agent job, tracked at /jobs (POST /v1/jobs, type: agent)
   ${chalk.cyan('badgr serve <model>')}       Serve a model with an OpenAI-compatible endpoint
   ${chalk.cyan('badgr serve openwebui')}     Serve Open WebUI — chat UI, connects to a model endpoint
+  ${chalk.cyan('badgr launch <app>')}        One command: start ComfyUI, vLLM, Ollama, Open WebUI and more here for free, or on Badgr cloud if this computer cannot run it
+  ${chalk.cyan('badgr apps list|info|status|logs|stop|start|down')}  Manage them (also: badgr apps deploy <app> --target local|cloud)
   ${chalk.cyan('badgr diagnose "<input>"')}   Run free Badgr Preflight on any GPU issue — GitHub issue, Docker image, log, repo, or text
   ${chalk.cyan('badgr doctor')}              Local GPU / model-fit diagnosis (read-only, no login needed)
   ${chalk.cyan('badgr status')}              Show what's running and what's billing
   ${chalk.cyan('badgr logs <id>')}           Stream logs for a running job or endpoint
   ${chalk.cyan('badgr pull <id>')}           Safely pull cloud-agent patch artifacts
   ${chalk.cyan('badgr artifacts <id>')}      Download non-patch outputs (test reports, screenshots, traces)
+  ${chalk.cyan('badgr recover')}             Run an existing container app on other capacity after an outage or incident
   ${chalk.cyan('badgr down <id>')}           Stop a deployment and end billing
   ${chalk.cyan('badgr restart <id>')}        Relaunch an endpoint with the same config and API key
   ${chalk.cyan('badgr rerun <id>')}          Replay a past job or endpoint with its exact original spec
   ${chalk.cyan('badgr heartbeat <id>')}      Reset an endpoint's idle-timeout clock
+  ${chalk.cyan('badgr key <id>')}            Show the endpoint key saved for a hosted --cmd serve
   ${chalk.cyan('badgr receipts')}            Show cost history
   ${chalk.cyan('badgr test')}               Run an end-to-end test (provision → run → teardown)
   ${chalk.cyan('badgr capacity')}            Check what GPU capacity is available right now
@@ -153,8 +167,14 @@ ${chalk.bold('EXAMPLES')}
     --hf-file model.gguf \\
     --max-cost 10
 
+  ${chalk.dim('# Serve an Ollama model by its Ollama tag (not a Hugging Face ID):')}
+  badgr serve qwen3.6:35b --runtime ollama --max-cost 10
+
   ${chalk.dim('# Launch ComfyUI with a workflow:')}
   badgr comfyui run workflow.json --max-cost 5
+
+  ${chalk.dim('# ...and provision models the workflow references but the image lacks:')}
+  badgr comfyui run workflow.json --models manifest.json --startup-timeout 10 --max-cost 5
 
   ${chalk.dim('# LoRA fine-tuning:')}
   badgr train axolotl_config.yaml --max-runtime 120
@@ -258,15 +278,22 @@ ${chalk.bold('badgr serve OPTIONS')}
   --region US|EU|AU      Region preference
   --max-price <$/hr>     Hard spend cap per GPU-hour
   --runtime llama.cpp    Serve a HF GGUF file via llama.cpp instead of vLLM
+                         (inferred when --hf-repo/--hf-file is given)
+  --runtime ollama       Serve an Ollama model tag, e.g. qwen3.6:35b. Uses Badgr's managed
+                         image, so do not pass --image
   --hf-repo <repo>       Hugging Face repo (use with --runtime llama.cpp), e.g. org/model-repo
   --hf-file <file>       GGUF filename within that repo, e.g. model.gguf
   --health-path <path>   Readiness path to poll (auto-detected: comfyui → /system_stats, llama.cpp → /health)
+  --startup-timeout <m>  Widen the startup allowance (1-60 min) for a known-slow cold start
+                         (e.g. a large custom image, a big uncached model) — never narrows it
   --no-wait              Skip endpoint health check
+  --detach, --async      Return right after the launch is accepted; prints the deployment id
+                         and the status, logs --follow and down commands
   --vllm-arg <arg>       Extra vLLM CLI arg, passed through verbatim (repeatable). e.g.
                          --vllm-arg --quantization=nvfp4 --vllm-arg --max-model-len=32768
   -- <args...>           Same as repeated --vllm-arg — everything after a bare -- is passed
                          through verbatim, e.g. badgr serve MODEL -- --quantization nvfp4
-                         Only applies to the vLLM launch path (ignored for --runtime llama.cpp).
+                         Only applies to the vLLM launch path (ignored for --runtime llama.cpp and ollama).
 
 ${chalk.bold('AFTER SERVING')}
   ${chalk.dim('Point any OpenAI client at the returned URL:')}
@@ -291,12 +318,16 @@ async function main() {
   switch (cmd) {
     case 'login':    return loginCommand(chalk, saveConfig, rest);
     case 'connect':  return connectCommand(rest, chalk);
+    case 'provider': return providerCommand(rest, chalk);
+    case 'apps':     return appsCommand(config, rest, chalk);
     case 'check':    return checkCommand(config, rest, chalk);
     case 'detect':   return detectCommand(config, rest, chalk);
     case 'run':      return runCommand(config, rest, chalk);
-    case 'launch':   return launchCommand(config, rest, chalk);
+    case 'local':    return localCommand(rest, chalk);
+    case 'launch':   return appIdForLaunch(rest) ? launchAppCommand(config, rest, chalk) : modelIdForLaunch(rest) ? launchModelCommand(config, rest, chalk) : launchCommand(config, rest, chalk);
     case 'job':      return jobCommand(config, rest, chalk);
     case 'artifacts': return artifactsCommand(config, rest, chalk);
+    case 'recover': return recoverCommand(config, rest, chalk);
     case 'pull':     return pullCommand(config, rest, chalk);
     case 'serve':    return serveCommand(config, rest, chalk);
     case 'status':   return statusCommand(config, rest, chalk);
@@ -305,6 +336,7 @@ async function main() {
     case 'restart':   return restartCommand(config, rest, chalk);
     case 'rerun':     return rerunCommand(config, rest, chalk);
     case 'heartbeat': return heartbeatCommand(config, rest, chalk);
+    case 'key':       return keyCommand(config, rest, chalk);
     case 'diagnose':    return diagnoseCommand(config, rest, chalk);
     case 'run-issue':   return diagnoseCommand(config, rest, chalk); // alias — matches the /run-issue web flow name
     case 'doctor':      return doctorCommand(config, rest, chalk);

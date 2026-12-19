@@ -31,6 +31,23 @@ export class CapacityError extends Error {
 }
 
 /**
+ * A PROVISIONING_TIMEOUT response only means the server stopped waiting for this request; the
+ * provisioning attempt keeps running and may still start (and bill) the resource. When the response
+ * names the deployment, the CLI can adopt it instead of exiting and leaving it behind.
+ * Returns the deployment record, or null when it cannot be read yet.
+ */
+async function adoptTimedOutDeployment(callApi, callOpts, deploymentId, { attempts = 5, delayMs = 2000 } = {}) {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const dep = await callApi(`/deployments/${deploymentId}`, { apiKey: callOpts.apiKey, baseUrl: callOpts.baseUrl, timeoutMs: 10_000 });
+      if (dep && typeof dep === 'object') return { ...dep, deployment_id: dep.deployment_id || deploymentId };
+    } catch { /* record may not be readable for a moment; retry */ }
+    await new Promise(r => setTimeout(r, delayMs));
+  }
+  return null;
+}
+
+/**
  * Submit one deployment. Provider and tier fallback are backend-owned.
  * Returns the deployment object on success.
  * Throws CapacityError (pre-formatted for display) on unrecoverable failure.
@@ -43,7 +60,7 @@ export class CapacityError extends Error {
  * @param {object}   chalk
  * @param {object}   labels            - { thing: 'job'|'endpoint', cmd: 'badgr run'|'badgr serve' }
  */
-export async function callWithFallback(endpoint, callOpts, buildBody, effectiveTier, chalk, labels) {
+export async function callWithFallback(endpoint, callOpts, buildBody, effectiveTier, chalk, labels, options = {}) {
   const { callApi } = await import('./api.js');
   const thing = labels?.thing ?? 'job';
   const cmd   = labels?.cmd   ?? 'badgr run';
@@ -94,8 +111,11 @@ export async function callWithFallback(endpoint, callOpts, buildBody, effectiveT
         low_cost_failed:  d.low_cost_provider_failed,
         server_message:   d.message,
         alternatives:     d.alternatives,
+        deployment_id:    d.deployment_id,
       };
-      return new CapacityError(formatCliError(key, ctx, chalk, internal));
+      const capErr = new CapacityError(formatCliError(key, ctx, chalk, internal));
+      if (d.deployment_id) capErr.deploymentId = d.deployment_id;
+      return capErr;
     }
 
     // Unknown / generic error — safe fallback with no internal details exposed
@@ -111,7 +131,7 @@ export async function callWithFallback(endpoint, callOpts, buildBody, effectiveT
   try {
     return await attempt(buildBody());
   } catch (err) {
-    if (err.isPaymentRequired) throw err;
+    if (err.isPaymentRequired || err.isDuplicate) throw err;
     firstErr = err;
   }
 
@@ -134,7 +154,7 @@ export async function callWithFallback(endpoint, callOpts, buildBody, effectiveT
         callOpts.apiKey = fresh.apiKey;
         return await attempt(buildBody());
       } catch (retryErr) {
-        if (retryErr.isPaymentRequired) throw retryErr;
+        if (retryErr.isPaymentRequired || retryErr.isDuplicate) throw retryErr;
         // Falls through to the same AUTH_FAILED message below, whether the
         // re-login itself failed or the retried request 401/403'd again.
       }
@@ -143,6 +163,12 @@ export async function callWithFallback(endpoint, callOpts, buildBody, effectiveT
   }
 
   const d = firstErr.errorData;
+
+  if (options.adoptOnTimeout && d?.code === 'PROVISIONING_TIMEOUT' && d.deployment_id) {
+    console.log(chalk.yellow(`\n  Provisioning is taking longer than the first wait (${d.deployment_id}). It is still running on the server, so Badgr is following it.`));
+    const adopted = await adoptTimedOutDeployment(callApi, callOpts, d.deployment_id);
+    if (adopted) return adopted;
+  }
 
   // No client-side "provider retry" here on purpose. The backend's own
   // provisioning logic already tries every viable provider/offer for a

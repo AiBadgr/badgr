@@ -69,6 +69,24 @@ describe('jobCommand', () => {
     expect(logged).toContain('dry run');
   });
 
+  it('states --max-runtime is in seconds and warns when a minutes-sized value would become a tiny limit', async () => {
+    await jobCommand(config, [
+      'cline', 'Fix the checkout bug', '--check', 'npm test', '--max-runtime', '15', '--dry-run',
+    ], chalk);
+    let logged = console.log.mock.calls.map(c => c.join(' ')).join('\n');
+    expect(logged).toContain('15s');
+    expect(logged).toContain('in seconds here (not minutes)');
+    expect(logged).toContain('use 900');
+
+    console.log.mockClear();
+    await jobCommand(config, [
+      'cline', 'Fix the checkout bug', '--check', 'npm test', '--max-runtime', '900', '--dry-run',
+    ], chalk);
+    logged = console.log.mock.calls.map(c => c.join(' ')).join('\n');
+    expect(logged).toContain('900s (15 min)');
+    expect(logged).not.toContain('in seconds here');
+  });
+
   // ── Successful submission ───────────────────────────────────────────────────
 
   it('calls POST /v1/jobs with type: agent and correct input for cline', async () => {

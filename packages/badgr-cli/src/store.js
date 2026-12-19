@@ -4,7 +4,7 @@
  * Tracks what `gpu up` has provisioned so `gpu down/status/logs/receipts`
  * have something to work with before a backend deployments API exists.
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync, rmSync, statSync } from 'fs';
 import { join, dirname } from 'path';
 import { CONFIG_DIR } from './config.js';
 import { randomUUID } from 'crypto';
@@ -32,38 +32,80 @@ export function loadStore(storeFile = STORE_FILE) {
   }
 }
 
+// Concurrent CLI processes (several `badgr run --detach` at once) all read-modify-write this one file.
+// Without a lock the last writer silently drops the others' records, and a reader that catches a
+// half-written file sees it as empty and then saves that emptiness back. So writes are atomic
+// (temp file + rename) and every read-modify-write holds a lock directory.
+const LOCK_STALE_MS = 10_000;
+const LOCK_WAIT_MS = 15_000;
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+export function withStoreLock(storeFile, fn) {
+  const lockDir = `${storeFile}.lock`;
+  mkdirSync(dirname(storeFile), { recursive: true });
+  const started = Date.now();
+  for (;;) {
+    try {
+      mkdirSync(lockDir);
+      break;
+    } catch (err) {
+      if (err.code !== 'EEXIST') throw err;
+      try {
+        if (Date.now() - statSync(lockDir).mtimeMs > LOCK_STALE_MS) { rmSync(lockDir, { recursive: true, force: true }); continue; }
+      } catch { continue; }
+      if (Date.now() - started > LOCK_WAIT_MS) throw new Error(`Timed out waiting for the local state lock (${lockDir})`);
+      sleepSync(15 + Math.floor(Math.random() * 25));
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    rmSync(lockDir, { recursive: true, force: true });
+  }
+}
+
 export function saveStore(store, storeFile = STORE_FILE) {
   mkdirSync(dirname(storeFile), { recursive: true });
-  writeFileSync(storeFile, JSON.stringify(store, null, 2));
+  const tmp = `${storeFile}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
+  // Owner-only: the store can hold a saved endpoint key (see `badgr key`).
+  writeFileSync(tmp, JSON.stringify(store, null, 2), { mode: 0o600 });
+  renameSync(tmp, storeFile);
+}
+
+function mutateStore(storeFile, mutate) {
+  return withStoreLock(storeFile, () => {
+    const store = loadStore(storeFile);
+    const result = mutate(store);
+    if (result?.skipSave) return result.value;
+    saveStore(store, storeFile);
+    return result?.value;
+  });
 }
 
 export function addDeployment(dep, storeFile = STORE_FILE) {
-  const store = loadStore(storeFile);
-  store.deployments.push(dep);
-  saveStore(store, storeFile);
+  mutateStore(storeFile, (store) => { store.deployments.push(dep); });
   return dep;
 }
 
 export function updateDeployment(idOrName, updates, storeFile = STORE_FILE) {
-  const store = loadStore(storeFile);
-  const idx = store.deployments.findIndex(
-    d => d.id === idOrName || d.name === idOrName
-  );
-  if (idx === -1) return null;
-  store.deployments[idx] = { ...store.deployments[idx], ...updates };
-  saveStore(store, storeFile);
-  return store.deployments[idx];
+  return mutateStore(storeFile, (store) => {
+    const idx = store.deployments.findIndex(d => d.id === idOrName || d.name === idOrName);
+    if (idx === -1) return { skipSave: true, value: null };
+    store.deployments[idx] = { ...store.deployments[idx], ...updates };
+    return { value: store.deployments[idx] };
+  });
 }
 
 export function removeDeployment(idOrName, storeFile = STORE_FILE) {
-  const store = loadStore(storeFile);
-  const idx = store.deployments.findIndex(
-    d => d.id === idOrName || d.name === idOrName
-  );
-  if (idx === -1) return null;
-  const [removed] = store.deployments.splice(idx, 1);
-  saveStore(store, storeFile);
-  return removed;
+  return mutateStore(storeFile, (store) => {
+    const idx = store.deployments.findIndex(d => d.id === idOrName || d.name === idOrName);
+    if (idx === -1) return { skipSave: true, value: null };
+    const [removed] = store.deployments.splice(idx, 1);
+    return { value: removed };
+  });
 }
 
 export function findDeployment(idOrName, storeFile = STORE_FILE) {
@@ -92,20 +134,20 @@ export function selectedComputeFromDeployment(dep) {
 }
 
 export function addReceipt(receipt, storeFile = STORE_FILE) {
-  const store = loadStore(storeFile);
-  store.receipts.unshift(receipt); // newest first
-  if (store.receipts.length > 200) store.receipts.length = 200; // cap
-  saveStore(store, storeFile);
+  mutateStore(storeFile, (store) => {
+    store.receipts.unshift(receipt); // newest first
+    if (store.receipts.length > 200) store.receipts.length = 200; // cap
+  });
   return receipt;
 }
 
 export function updateReceipt(receiptId, updates, storeFile = STORE_FILE) {
-  const store = loadStore(storeFile);
-  const idx = store.receipts.findIndex(r => r.receiptId === receiptId);
-  if (idx === -1) return null;
-  store.receipts[idx] = { ...store.receipts[idx], ...updates };
-  saveStore(store, storeFile);
-  return store.receipts[idx];
+  return mutateStore(storeFile, (store) => {
+    const idx = store.receipts.findIndex(r => r.receiptId === receiptId);
+    if (idx === -1) return { skipSave: true, value: null };
+    store.receipts[idx] = { ...store.receipts[idx], ...updates };
+    return { value: store.receipts[idx] };
+  });
 }
 
 export function listReceipts(limit = 20, storeFile = STORE_FILE) {

@@ -45,12 +45,24 @@ export const CATALOG = {
   },
 
   PROVISIONING_TIMEOUT: {
-    message: () => 'GPU provisioning timed out.',
-    billing:  'never_started',
+    // Live-diagnosed: this response only means the CLI's own wait gave up
+    // (see run_serve_routes._run_service_create_with_timeout) -- the
+    // server-side provisioning attempt keeps running in the background and
+    // can go on to actually create and start billing a real resource
+    // moments later. A real Hetzner server was observed created and
+    // running well after a client had already received this exact
+    // response. "Billing: never started" here was a false claim of a
+    // known-good outcome (never verified), not a fact -- billing status at
+    // this instant is genuinely unknown, never a guess in either direction.
+    message: (ctx) => ctx.deployment_id
+      ? `GPU provisioning is taking longer than expected. Deployment ${ctx.deployment_id} may still be starting and billing.`
+      : 'GPU provisioning timed out.',
+    billing:  'check_receipt',
     retried:  false,
-    hint: () => [
-      'Please try again.',
-      'If this repeats, try a different --gpu type or --region.',
+    hint: (ctx) => [
+      'Provisioning may still be in progress on the server -- this is not a confirmed non-billing outcome.',
+      ctx.deployment_id ? `Check \`badgr status\` or \`badgr down ${ctx.deployment_id}\` to confirm and stop it if running.` : 'Run `badgr status` to check for a resource that may have started.',
+      'If nothing is running, try again; if this repeats, try a different --gpu type or --region.',
     ],
     severity: 'P2',
   },

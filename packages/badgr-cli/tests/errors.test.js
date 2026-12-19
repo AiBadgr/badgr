@@ -128,6 +128,24 @@ describe('formatCliError', () => {
     expect(CATALOG.PROVISIONING_FAILED.billing).toBe('check_receipt');
   });
 
+  it('PROVISIONING_TIMEOUT billing is check_receipt, never never_started', () => {
+    // Live-diagnosed: this response only means the CLI's own client-side
+    // wait gave up -- the server-side provisioning attempt keeps running
+    // in the background afterward (see run_serve_routes.
+    // _run_service_create_with_timeout's own comment). A real Hetzner
+    // server was observed created and billing well after a client had
+    // already received this exact PROVISIONING_TIMEOUT response with the
+    // old "Billing: never started" label -- a false claim of a verified
+    // non-billing outcome that was never actually confirmed.
+    expect(CATALOG.PROVISIONING_TIMEOUT.billing).toBe('check_receipt');
+  });
+
+  it('PROVISIONING_TIMEOUT points the user at the specific deployment to check when one is known', () => {
+    const out = formatCliError('PROVISIONING_TIMEOUT', { deployment_id: 'dep-abc123' }, chalk);
+    expect(out).toContain('dep-abc123');
+    expect(out).toContain('Billing: check your receipt or dashboard.');
+  });
+
   it('HEALTH_CHECK_FAILED billing is stopped', () => {
     expect(CATALOG.HEALTH_CHECK_FAILED.billing).toBe('stopped');
   });

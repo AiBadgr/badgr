@@ -247,6 +247,16 @@ function _printResult(result, chalk) {
     console.log();
     console.log(`  ${chalk.bold('Diagnosis:')} Missing information`);
     for (const m of e.missing_information) console.log(`    ${chalk.dim('?')} ${m}`);
+    // Additive, evidence-backed preflight diagnosis (backend
+    // run_issue_routes.py's _diagnosis_for_extraction) -- only ever present
+    // when the missing information above is purely an execution artifact
+    // (repo/image/command), never when the workload itself is still
+    // unresolved. Never a claim the workload is runnable -- the "Missing
+    // information" list above still stands unchanged.
+    if (e.diagnosis) {
+      console.log();
+      _printDiagnosisBlock(e.diagnosis, chalk, { header: 'From the evidence you provided:', indent: '    ' });
+    }
   } else if (wt) {
     console.log();
     console.log(`  ${chalk.bold('Diagnosis:')} ${isService
@@ -383,6 +393,44 @@ function _statusWord(result) {
   return backendStatus === 'ready' ? 'READY' : 'SMOKE CHECKED';
 }
 
+// One label per diagnosis.classification value (backend run_issue_routes.py's
+// _LEVEL1_FAILURE_MARKERS) -- every class handled explicitly so a future
+// backend addition this map doesn't yet know about falls through to a
+// plain, honest "unclassified" instead of silently mislabeling it.
+const _DIAGNOSIS_CLASSIFICATION_LABELS = {
+  runtime_or_kernel_error: 'runtime/kernel error',
+  out_of_memory: 'out of memory',
+  dependency_error: 'dependency error',
+  model_load_error: 'model load error',
+  authentication_error: 'authentication error',
+  capacity_error: 'capacity error',
+  timeout: 'timeout',
+  application_error: 'application error',
+  unknown: 'unclassified',
+};
+
+function _printDiagnosisBlock(diagnosis, chalk, { header, indent }) {
+  // Shared by _printResult (detailed report) and _printCopySummary
+  // (compact) so the two surfaces never disagree about what a given
+  // diagnosis means. `indent` is the leading whitespace each line uses in
+  // that caller's own layout.
+  const lines = [];
+  if (diagnosis.likely_issue) lines.push(diagnosis.likely_issue);
+  if (diagnosis.classification && diagnosis.classification !== 'unknown') {
+    const label = _DIAGNOSIS_CLASSIFICATION_LABELS[diagnosis.classification] || diagnosis.classification;
+    const cause = diagnosis.suspected_cause
+      ? ` (${diagnosis.suspected_cause.suspected_cause.replace(/_/g, ' ')})`
+      : '';
+    lines.push(`Classification: ${label}${cause}`);
+  }
+  if (diagnosis.smallest_bounded_proof) {
+    lines.push(`Smallest change to try: ${chalk.cyan(diagnosis.smallest_bounded_proof.change)} (rest of the configuration unchanged)`);
+  }
+  if (!lines.length) return;
+  if (header) console.log(`  ${chalk.bold(header)}`);
+  for (const line of lines) console.log(`${indent}${line}`);
+}
+
 const _CHECK_LABELS = {
   command_syntax:               'command syntax',
   subcommand_exists:            'known subcommand',
@@ -415,6 +463,13 @@ function _printCopySummary(result, chalk, caseData, config) {
     const reasons = result.static_incompatibilities?.length
       ? result.static_incompatibilities
       : (e.missing_information || []);
+    // Only ever present when the missing information above is purely a
+    // missing executable artifact/command, never when the workload itself
+    // is still unresolved -- see _printResult's own e.diagnosis handling.
+    if (!result.static_incompatibilities?.length && e.diagnosis) {
+      _printDiagnosisBlock(e.diagnosis, chalk, { header: 'Diagnosis:', indent: '  ' });
+      console.log();
+    }
     console.log(`  ${chalk.bold('Missing:')}`);
     for (const r of reasons) console.log(`  - ${r}`);
     console.log();

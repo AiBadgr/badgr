@@ -183,6 +183,29 @@ describe('GPU / provider matrix', () => {
   });
 });
 
+// Regression: `--help` fell through parseRunArgs' unrecognized-flag branch
+// into `positional`, which then got treated as the literal command to run —
+// silently provisioning a real, billing GPU job instead of showing usage.
+// Confirmed live: `badgr run --help` in an interactive shell actually created
+// and billed real deployments before this guard was added.
+describe('--help never provisions', () => {
+  it('badgr run --help prints usage and never calls the API', async () => {
+    await runCommand(config, ['--help'], chalk);
+    expect(api.callApi).not.toHaveBeenCalled();
+    expect(store.addDeployment).not.toHaveBeenCalled();
+  });
+
+  it('badgr run -h prints usage and never calls the API', async () => {
+    await runCommand(config, ['-h'], chalk);
+    expect(api.callApi).not.toHaveBeenCalled();
+  });
+
+  it('badgr launch --help prints usage and never calls the API', async () => {
+    await launchCommand(config, ['--help'], chalk);
+    expect(api.callApi).not.toHaveBeenCalled();
+  });
+});
+
 describe('CPU launch — price quoted before provisioning', () => {
   it('shows the quoted Badgr rate before the deployment is created, and does not repeat it after', async () => {
     api.quoteRun.mockResolvedValueOnce({ vm_class: 'small', vcpus: 2, memory_gb: 4, region: 'US', rate_per_hour: 0.13 });
@@ -403,7 +426,7 @@ describe('max-cost cap', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('heartbeat lost', () => {
-  it('stops job and records heartbeat-lost after HEARTBEAT_KILL_POLLS consecutive errors', async () => {
+  it('never tears down or reports failure after HEARTBEAT_KILL_POLLS consecutive errors -- the deployment may still be running server-side', async () => {
     // HEARTBEAT_KILL_POLLS = 15; POLL_MS = 4000ms
     // First dep poll must succeed and return 'running' (to set lastStatus = 'running').
     // After that, 15 consecutive failures trigger the kill.
@@ -413,22 +436,20 @@ describe('heartbeat lost', () => {
       .mockResolvedValueOnce({ status: 'running' })          // first dep poll → sets lastStatus = 'running'
       .mockResolvedValueOnce({ logs: [] })                   // first logs poll
       .mockRejectedValue(new Error('ETIMEDOUT'));             // all subsequent dep/logs polls fail
-    api.terminateDeployment.mockResolvedValue({ teardown_ok: 'ok' });
 
     const p = runCommand(config, ['python', 'train.py', '--max-cost', '5'], chalk);
     // Advance past 1 successful poll (4000ms) + 15 failed polls (60000ms) = 64000ms
     await vi.advanceTimersByTimeAsync(66000);
     await p;
 
-    expect(api.terminateDeployment).toHaveBeenCalledWith(config, 'dep-launch-001');
-
-    // teardown() writes first: billing stopped, status = 'heartbeat-lost'
+    // A client-side connectivity gap must never be treated as proof the
+    // server-side deployment failed -- so the CLI must not tear it down or
+    // report a failure/infrastructure failureType on its own say-so.
+    expect(api.terminateDeployment).not.toHaveBeenCalled();
     expect(store.updateReceipt).toHaveBeenCalledWith('rcpt-launch-001', expect.objectContaining({
-      status:         'heartbeat-lost',
-      teardownStatus: 'terminated',
+      status: 'unknown',
     }));
-    // runCommand writes second: final summary with failureType
-    expect(store.updateReceipt).toHaveBeenCalledWith('rcpt-launch-001', expect.objectContaining({
+    expect(store.updateReceipt).not.toHaveBeenCalledWith('rcpt-launch-001', expect.objectContaining({
       failureType: 'infrastructure',
     }));
     expect(process.exitCode).toBeTruthy();
@@ -790,6 +811,123 @@ describe('--dry-run', () => {
 
     expect(api.getCapacityPreview).toHaveBeenCalledWith(config, expect.objectContaining({ gpu: 'A100' }));
     expect(output.some(l => l.includes('$1.10/hr'))).toBe(true);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 11b. GitHub URL source: --cmd inferred from the repo's top-level listing
+//      (item 3 of the locked "1-action Badgr" spec)
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('GitHub URL source infers --cmd like a local path does', () => {
+  const originalFetch = global.fetch;
+  afterEach(() => { global.fetch = originalFetch; });
+
+  function jsonResponse(body) { return { ok: true, json: async () => body, text: async () => JSON.stringify(body) }; }
+  function textResponse(text) { return { ok: true, text: async () => text }; }
+
+  it('a high-confidence detection reaches the API with the inferred command, no --cmd needed', async () => {
+    let call = 0;
+    global.fetch = vi.fn(async () => {
+      call++;
+      if (call === 1) return jsonResponse([{ name: 'train.py', type: 'file' }, { name: 'requirements.txt', type: 'file' }]);
+      return textResponse('optimizer.step()\n');
+    });
+    setupSuccessfulRun();
+
+    const p = runCommand(config, ['https://github.com/acme/trainer', '--max-cost', '5'], chalk);
+    await vi.advanceTimersByTimeAsync(5000);
+    await p;
+
+    expect(api.callApi).toHaveBeenCalled();
+    expect(process.exitCode).not.toBe(1);
+  });
+
+  it('a low-confidence repo (no entrypoint) still hard-fails without --cmd', async () => {
+    global.fetch = vi.fn(async () => jsonResponse([{ name: 'README.md', type: 'file' }]));
+
+    await runCommand(config, ['https://github.com/acme/empty', '--max-cost', '5'], chalk);
+
+    expect(api.callApi).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('an explicit --cmd always wins, even with a real repo listing available', async () => {
+    global.fetch = vi.fn(async () => jsonResponse([{ name: 'train.py', type: 'file' }]));
+    setupSuccessfulRun();
+
+    const p = runCommand(config, ['https://github.com/acme/trainer', '--cmd', 'python custom_entry.py', '--max-cost', '5'], chalk);
+    await vi.advanceTimersByTimeAsync(5000);
+    await p;
+
+    const postRunBody = api.callApi.mock.calls[0][1].body;
+    expect(postRunBody.env?.BADGR_CMD || postRunBody.command || postRunBody.cmd).toBeDefined();
+    expect(process.exitCode).not.toBe(1);
+  });
+
+  it('a network failure during detection still hard-fails cleanly (no crash) without --cmd', async () => {
+    global.fetch = vi.fn().mockRejectedValue(new Error('network down'));
+
+    await runCommand(config, ['https://github.com/acme/trainer', '--max-cost', '5'], chalk);
+
+    expect(api.callApi).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 12b. No --max-cost: a conservative default is computed, not a hard failure
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('--max-cost omitted (computed default)', () => {
+  it('bare command with no flags at all reaches the API with a computed max_cost_usd', async () => {
+    setupSuccessfulRun();
+    const p = runCommand(config, ['python', 'train.py'], chalk);
+    await vi.advanceTimersByTimeAsync(5000);
+    await p;
+
+    expect(api.callApi).toHaveBeenCalled();
+    const postRunBody = api.callApi.mock.calls[0][1].body;
+    expect(typeof postRunBody.max_cost_usd).toBe('number');
+    expect(postRunBody.max_cost_usd).toBeGreaterThan(0);
+    expect(process.exitCode).not.toBe(1);
+  });
+
+  it('a known GPU tier with no --max-cost still provisions (default sized off that tier)', async () => {
+    setupSuccessfulRun({ gpu_type: 'A100' });
+    const p = runCommand(config, ['python', 'train.py', '--gpu', 'A100'], chalk);
+    await vi.advanceTimersByTimeAsync(5000);
+    await p;
+
+    expect(api.callApi).toHaveBeenCalled();
+    const postRunBody = api.callApi.mock.calls[0][1].body;
+    expect(postRunBody.max_cost_usd).toBeGreaterThan(0);
+  });
+
+  it('--no-gpu with no --max-cost uses the CPU default, not a GPU-rate default', async () => {
+    setupSuccessfulRun();
+    const p = runCommand(config, ['python', 'train.py', '--no-gpu'], chalk);
+    await vi.advanceTimersByTimeAsync(5000);
+    await p;
+
+    const postRunBody = api.callApi.mock.calls[0][1].body;
+    expect(postRunBody.max_cost_usd).toBe(2);
+  });
+
+  it('an explicit --max-cost still overrides the computed default', async () => {
+    setupSuccessfulRun();
+    const p = runCommand(config, ['python', 'train.py', '--max-cost', '5'], chalk);
+    await vi.advanceTimersByTimeAsync(5000);
+    await p;
+
+    const postRunBody = api.callApi.mock.calls[0][1].body;
+    expect(postRunBody.max_cost_usd).toBe(5);
+  });
+
+  it('--dry-run with no --max-cost still never provisions and never computes a default', async () => {
+    const dryChalk = { bold: (s) => s, dim: (s) => s, cyan: (s) => s, red: (s) => s, yellow: (s) => s, green: (s) => s };
+    await runCommand(config, ['--dry-run', '--gpu', 'A100', '--image', 'node:20', '--', 'node', 'script.js'], dryChalk);
+    expect(api.callApi).not.toHaveBeenCalled();
   });
 });
 

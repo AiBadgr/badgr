@@ -1,7 +1,7 @@
 import { findDeployment, listDeployments } from '../store.js';
 import { ensureLoggedInReady, withReauthRetry } from '../onboarding.js';
 import { getDeploymentLogs, callApi } from '../api.js';
-import { isMetaLogLine, isErrorLogLine } from '../deploymentLog.js';
+import { isMetaLogLine, isErrorLogLine, expandOutputLine } from '../deploymentLog.js';
 
 const TERMINAL_STATUSES = new Set(['succeeded', 'completed', 'failed', 'stopped', 'terminated']);
 const FOLLOW_POLL_MS = 3000;
@@ -43,7 +43,7 @@ export async function logsCommand(config, args, chalk) {
     } else {
       for (const line of lines) {
         seen.add(line);
-        if (!isMetaLogLine(line)) console.log(`  ${chalk.dim(line)}`);
+        if (!isMetaLogLine(line)) for (const l of expandOutputLine(line)) console.log(`  ${chalk.dim(l)}`);
       }
     }
   } catch (err) {
@@ -96,7 +96,7 @@ export async function logsCommand(config, args, chalk) {
         if (seen.has(line)) continue;
         seen.add(line);
         if (!isMetaLogLine(line)) {
-          console.log(`  ${isErrorLogLine(line) ? chalk.red(line) : chalk.dim(line)}`);
+          for (const l of expandOutputLine(line)) console.log(`  ${isErrorLogLine(line) ? chalk.red(l) : chalk.dim(l)}`);
         }
       }
     } catch (err) {

@@ -1,15 +1,25 @@
+import { randomBytes } from 'node:crypto';
+import { startupTimeoutError } from '../startupTimeout.js';
+import { looksLikeGgufRepo, resolveGgufFile } from '../ggufPick.js';
 import { ensureBadgrReady } from '../onboarding.js';
-import { callApi, listDeployments } from '../api.js';
+import { callApi, listDeployments, checkNodePaths, getNodeJob, getDeploymentLogs, isClientTimeout, recoverTimedOutLaunch } from '../api.js';
+import { extractServeAttemptsBlock } from '../deploymentLog.js';
 import { addDeployment, addReceipt, updateReceipt, generateReceiptId } from '../store.js';
 import { normalizeTier, callWithFallback } from '../fallback.js';
+import { computeDefaultMaxCost } from '../costDefaults.js';
 import { formatCliError } from '../errors.js';
 import { requireApiKey, webBaseUrl } from '../config.js';
 import { parseEnvFlag } from '../envFlag.js';
+import { printDuplicateServe } from '../duplicateServe.js';
 import { TEMPLATE_MAP, buildTemplateFlags, parseTemplateOverrides, BLESSED_VLLM_MODELS, isLikelyGatedModel } from '../catalog.js';
-import { stage as _stage, stageDone as _stageDone, writeBlock as _writeBlock, clearBlock as _clearBlock, renderLiveBlock as _renderLiveBlock, printFailureClass as _printFailureClass, printCapacityPreview, formatTierLabel } from '../progress.js';
+import { stage as _stage, stageDone as _stageDone, writeBlock as _writeBlock, clearBlock as _clearBlock, renderLiveBlock as _renderLiveBlock, launchBudgetNote, printFailureClass as _printFailureClass, printCapacityPreview, formatTierLabel } from '../progress.js';
 import { resolveTargetNodeId } from './node.js';
+import {
+  OPENJEV_IMAGE, OPENJEV_LICENCE_NOTICE, isOpenJevDecisionRepo, applyOpenJevProfile, openJevExampleRequest,
+} from '../openjevProfile.js';
+import { resolveScriptServePlan, looksLikeScriptPath, checkHostPathsRemotely } from '../serveFromScript.js';
 
-const LLAMA_CPP_IMAGE = 'michaelmanleyx/llama-cpp:server-cuda';
+const LLAMA_CPP_IMAGE = 'michaelmanleyx/llama-cpp:server-cuda@sha256:58f61a5dd0d04d997cecb1937c5f3e281715c87ffafa1335be7fc3272baceef0';
 
 /**
  * badgr serve meta-llama/Llama-3.1-8B-Instruct
@@ -19,6 +29,23 @@ const LLAMA_CPP_IMAGE = 'michaelmanleyx/llama-cpp:server-cuda';
  * badgr serve --runtime llama.cpp --hf-repo org/repo --hf-file model.gguf --max-cost 10
  * badgr serve org/Qwen3-27B-NVFP4 --vllm-arg --quantization=nvfp4 --vllm-arg --max-model-len=32768
  * badgr serve org/Qwen3-27B-NVFP4 -- --quantization nvfp4 --max-model-len 32768
+ *
+ * BYO raw-command endpoint mode — hand Badgr your exact launch command
+ * (env vars, a patched runtime, custom flags) instead of a --model Badgr
+ * builds a vLLM invocation from. Requires --target (your own connected
+ * node — see badgr node connect --mount for making host-bound files like a
+ * venv or model dir visible inside the container), --image, and --port
+ * (Badgr can't infer a port from an opaque command); --model is not
+ * allowed (the command already says what to load). --health-path defaults
+ * to /v1/models (vLLM's own convention) if not given. Badgr also auto-
+ * detects a --served-model-name/`vllm serve <model>` in --cmd and sends a
+ * real POST /v1/completions to it once the endpoint reports ready, so this
+ * proves actual inference, not just that the port opened — override with
+ * --verify-model if detection doesn't apply (a non-vLLM server) or picks
+ * the wrong name.
+ * badgr serve --target gpu-box-1 --image rocm/vllm:latest \
+ *   --cmd "source /venv/bin/activate && vllm serve /models/my-model --port 8000" \
+ *   --port 8000
  *
  * GPU defaults to "AUTO" — backend infers from model size.
  *
@@ -48,8 +75,12 @@ export function parseServeArgs(args) {
       flags.vllmArgs.push(args[++i]); i++; continue;
     }
     if (args[i] === '--gpu')        { flags.gpu = args[++i]; i++; continue; }
+    if (args[i] === '--gpu-strict') { flags.gpuStrict = true; i++; continue; }   // exactly the named GPU; without it --gpu is a preference
     if (args[i] === '--target')     { flags.target = args[++i]; i++; continue; }
     if (args[i] === '--image')      { flags.image = args[++i]; i++; continue; }
+    if (args[i] === '--cmd')          { flags.cmd = args[++i]; i++; continue; }
+    if (args[i] === '--port')         { flags.port = parseInt(args[++i], 10); i++; continue; }
+    if (args[i] === '--verify-model') { flags.verifyModel = args[++i]; i++; continue; }
     if (args[i] === '--task')       { flags.task = args[++i]; i++; continue; }
     if (args[i] === '--count')      { flags.count = parseInt(args[++i], 10); i++; continue; }
     if (args[i] === '--region')     { flags.region = args[++i]; i++; continue; }
@@ -57,8 +88,14 @@ export function parseServeArgs(args) {
     if (args[i] === '--max-price')  { flags.maxPrice = parseFloat(args[++i]); i++; continue; }
     if (args[i] === '--name')       { flags.name = args[++i]; i++; continue; }
     if (args[i] === '--no-wait')               { flags.noWait = true; i++; continue; }
+    if (args[i] === '--endpoint-key')          { flags.endpointKey = true; i++; continue; }
+    // --detach / --async: return as soon as the launch is accepted (implies --no-wait)
+    if (args[i] === '--detach' || args[i] === '--async') { flags.detach = true; flags.noWait = true; i++; continue; }
     if (args[i] === '--max-cost')              { flags.maxCost = parseFloat(args[++i]); i++; continue; }
     if (args[i] === '--idle-timeout')          { flags.idleTimeout = parseInt(args[++i], 10); i++; continue; }
+    if (args[i] === '--startup-timeout')       { flags.startupTimeout = parseInt(args[++i], 10); i++; continue; }
+    if (args[i] === '--funding')               { flags.funding = args[++i]; i++; continue; }
+    if (args[i] === '--min-disk')              { flags.minDiskGb = parseInt(args[++i], 10); i++; continue; }
     if (args[i] === '--health-path')           { flags.healthPath = args[++i]; i++; continue; }
     if (args[i] === '--check-nodes')           { flags.checkNodes = args[++i]; i++; continue; }
     // All three aliases map to noMarketplaceFallback
@@ -186,7 +223,7 @@ function _resolveHealthPath({ healthPath, isLlamaCpp, customImage, task }) {
 const VLLM_SERVE_WAIT_MS = 15 * 60 * 1000;
 
 async function waitForEndpoint(deploymentId, config, timeoutMs = VLLM_SERVE_WAIT_MS, chalk, healthPath = '/models', costCtx = {}) {
-  const { costPerHour = 0, maxCost = null, stageLine = '' } = costCtx;
+  const { costPerHour = 0, maxCost = null, stageLine = '', startupBudgetSec = null } = costCtx;
   const startMs  = Date.now();
   const deadline = startMs + timeoutMs;
 
@@ -224,6 +261,7 @@ async function waitForEndpoint(deploymentId, config, timeoutMs = VLLM_SERVE_WAIT
 
       blockLines = _writeBlock(blockLines, _renderLiveBlock(chalk, {
         stageLine, elapsedSec: elapsed, statusWord, spend, id: deploymentId, maxCost,
+        launchNote: launchBudgetNote({ attempts: dep.attempt_evidence, budgetSec: startupBudgetSec, elapsedSec: elapsed }),
       }));
     } catch {
       // status check failed (transient network/API issue) — retry next tick
@@ -260,11 +298,29 @@ async function validateComfyNodes(baseUrl, nodeList, chalk) {
 
 // Known badgr serve flags — used to detect broken shell line continuation.
 const _KNOWN_SERVE_FLAGS = new Set([
-  '--gpu', '--target', '--image', '--task', '--count', '--region', '--tier', '--max-price',
-  '--name', '--no-wait', '--max-cost', '--idle-timeout', '--health-path', '--check-nodes',
+  '--gpu', '--gpu-strict', '--target', '--image', '--task', '--count', '--region', '--tier', '--max-price',
+  '--name', '--no-wait', '--detach', '--async', '--max-cost', '--idle-timeout', '--startup-timeout', '--funding', '--min-disk', '--health-path', '--check-nodes',
   '--no-fallback', '--strict-capacity', '--no-expanded-search', '--env',
   '--persistent', '--yes', '-y', '--runtime', '--hf-repo', '--hf-file', '--dry-run',
+  '--cmd', '--port', '--verify-model', '--endpoint-key',
 ]);
+
+// Mirrors backend/run_serve_routes.py's _infer_served_model_name -- purely
+// for the CLI's own pre-flight display honesty (which model, if any, will
+// get a real POST /v1/completions check, vs. readiness/port-health only).
+// The backend re-derives this itself from the command it actually receives
+// and is the one that acts on it; this copy never gates what gets sent.
+const _SERVED_MODEL_NAME_RE = /--served-model-name[= ]+(\S+)/;
+const _VLLM_SERVE_MODEL_RE = /\bvllm\s+serve\s+(\S+)/;
+
+function _inferServedModelName(cmd) {
+  if (!cmd) return null;
+  const byFlag = cmd.match(_SERVED_MODEL_NAME_RE);
+  if (byFlag) return byFlag[1].replace(/^['"]|['"]$/g, '');
+  const byServe = cmd.match(_VLLM_SERVE_MODEL_RE);
+  if (byServe) return byServe[1].replace(/^['"]|['"]$/g, '');
+  return null;
+}
 
 function extractFlag(args, flagName) {
   const rest = [];
@@ -362,6 +418,12 @@ async function serveOpenWebUICommand(config, args, chalk) {
 }
 
 export async function serveCommand(config, args, chalk) {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('Usage: badgr serve <model> --max-cost <usd>');
+    console.log('       badgr serve <model> --target <node> --max-cost <usd>');
+    console.log('       badgr serve --target <node> --image <image> --cmd "<command>" --port <port> --max-cost <usd>');
+    return;
+  }
   // `badgr serve template <name> [flags]` — expand template defaults then re-dispatch
   if (args[0] === 'template') {
     const name = args[1];
@@ -401,7 +463,131 @@ export async function serveCommand(config, args, chalk) {
     return;
   }
 
-  const { model, flags } = parseServeArgs(args);
+  let { model, flags } = parseServeArgs(args);
+
+  // `badgr serve <script.sh> --target <node>` — the frictionless BYO path:
+  // resolve vendor/architecture/GPU count/port/health path/served model/
+  // host mounts/image from the script itself instead of requiring the
+  // caller to assemble --cmd/--mount/--port/--health-path/--verify-model
+  // by hand. Every resolved value still flows through those exact same
+  // fields below (an explicit flag always overrides what was detected),
+  // and the real POST /v1/serve still runs the real BYO Preflight against
+  // the real connected node — this is a friendlier way to fill in the
+  // advanced flags, not a separate execution path.
+  if (looksLikeScriptPath(model)) {
+    if (!flags.target) {
+      console.error(chalk.red('\n  ✗ badgr serve <script> requires --target <node> — this only runs on your own connected node.\n'));
+      process.exitCode = 1;
+      return;
+    }
+    const resolved = resolveScriptServePlan(model, {
+      port: flags.port, healthPath: flags.healthPath, verifyModel: flags.verifyModel,
+      mounts: flags.mounts, image: flags.image,
+    });
+    if (!resolved.ok) {
+      console.error(chalk.red(`\n  NEEDS INFO\n  ${resolved.needsInfo}\n`));
+      process.exitCode = 1;
+      return;
+    }
+    const plan = resolved.plan;
+
+    // Validate against the actual connected node's own filesystem when
+    // possible — this CLI process is only the same machine as the node in
+    // the common case, never guaranteed. Falls back to the local check
+    // above (already computed into plan.missingPaths) if the node can't
+    // be reached, and says so rather than silently trusting either answer
+    // over the other.
+    let missingPaths = plan.missingPaths;
+    let pathCheckSource = 'local';
+    if (plan.hostPaths.length) {
+      const _targetForCheck = await resolveTargetNodeId(config, flags.target, chalk);
+      if (_targetForCheck.ok && _targetForCheck.nodeId) {
+        try {
+          const results = await checkHostPathsRemotely(config, _targetForCheck.nodeId, plan.hostPaths, { checkNodePaths, getNodeJob });
+          missingPaths = plan.hostPaths.filter((p) => !results[p]);
+          pathCheckSource = 'node';
+        } catch (err) {
+          console.log(chalk.yellow(`  ⚠ Could not confirm host paths against the connected node (${err.message}) — falling back to a local-only check.\n`));
+        }
+      }
+    }
+    if (missingPaths.length) {
+      console.error(chalk.red('\n  NEEDS INFO'));
+      console.error(chalk.red(`  Detected host path(s) not found ${pathCheckSource === 'node' ? 'on the connected node' : 'on this machine'}: ${missingPaths.join(', ')}`));
+      if (pathCheckSource === 'local') {
+        console.error(chalk.dim('  This was checked locally, not against the connected node — if this CLI isn\'t running on the same machine as the node, rerun there, or pass --mount to skip detection for that path.\n'));
+      } else {
+        console.error(chalk.dim('  Pass --mount to skip detection for a path Badgr can\'t confirm this way.\n'));
+      }
+      process.exitCode = 1;
+      return;
+    }
+
+    console.log(chalk.bold('\nPreflight\n'));
+    console.log(`  ${plan.vendor ? chalk.green('✓') : chalk.yellow('•')} ${plan.vendor ? `${plan.vendor.toUpperCase()} workload` : 'GPU vendor: not detected (no ROCm/CUDA evidence in script)'}`);
+    if (plan.architecture) console.log(`  ${chalk.green('✓')} ${plan.architecture}`);
+    console.log(`  ${plan.gpuCount ? chalk.green('✓') : chalk.dim('•')} ${plan.gpuCount ? `${plan.gpuCount} GPU(s) required` : 'GPU count: not detected (defaulting to 1)'}`);
+    console.log(`  ${chalk.green('✓')} Port ${plan.port}`);
+    console.log(`  ${plan.healthPath ? chalk.green('✓') : chalk.yellow('•')} Health: ${plan.healthPath || 'not detected — readiness will not be polled unless --health-path is given'}`);
+    console.log(`  ${plan.servedModel ? chalk.green('✓') : chalk.yellow('•')} ${plan.servedModel ? `Model: ${plan.servedModel}` : 'Model: not detected — pass --verify-model to verify real inference'}`);
+    console.log(`  ${chalk.green('✓')} ${plan.hostPaths.length ? `${plan.hostPaths.length} host path(s) found: ${plan.hostPaths.join(', ')}` : 'No host paths detected'}`);
+    console.log(`  ${chalk.green('✓')} Runtime image: ${plan.image}${plan.imageInferred ? chalk.dim(' (inferred — not a compatibility guarantee for your own venv/build)') : ''}`);
+    console.log();
+
+    flags.cmd = plan.scriptText;
+    flags.port = plan.port;
+    if (plan.healthPath) flags.healthPath = plan.healthPath;
+    if (plan.servedModel) flags.verifyModel = plan.servedModel;
+    flags.mounts = plan.mounts;
+    flags.image = plan.image;
+    model = null;
+  }
+
+  // --hf-repo/--hf-file only ever mean "serve this GGUF via llama.cpp" — a
+  // user who passes them without also knowing to add --runtime llama.cpp
+  // previously fell through to the generic "Usage: badgr serve <model>"
+  // error instead of the llama.cpp-specific guidance below.
+  if (!flags.runtime && (flags.hfRepo || flags.hfFile)) flags.runtime = 'llama.cpp';
+
+  // `badgr serve openjev/openjev`: the verified vLLM + helper/shim.py decision API as one hosted serve. Only this
+  // exact repo; `openjev/openjev-GGUF` is a different repo and keeps the llama.cpp path below.
+  if (!flags.runtime && !flags.image && !flags.cmd && !flags.hfRepo && model && isOpenJevDecisionRepo(model)) {
+    if (flags.target) {
+      console.error(chalk.red('\n  ✗ openjev/openjev runs on a rented GPU; --target (your own node) is not supported for it.\n'));
+      process.exitCode = 1;
+      return;
+    }
+    applyOpenJevProfile(flags);
+    console.log(chalk.dim(`  OpenJev decision API: vLLM ${OPENJEV_IMAGE.split(':')[1]} + helper/shim.py on ${flags.gpu}, behind an endpoint key.`));
+    console.log(chalk.yellow(`  Licence: ${OPENJEV_LICENCE_NOTICE}`));
+    model = null;
+  }
+
+  // `badgr serve org/model-GGUF`: a GGUF repo is only served through llama.cpp and needs one file named, so pick the
+  // runtime and a sensible quant (Q4_K_M first) instead of refusing the one-liner.
+  if (!flags.runtime && !flags.image && !flags.cmd && model && looksLikeGgufRepo(model)) {
+    let picked = null;
+    try { picked = await resolveGgufFile(model); } catch { picked = null; }
+    if (!picked) {
+      console.error(chalk.red(`\n  ✗ ${model} is a GGUF repo, but Badgr could not choose a file from it.\n`));
+      console.error(chalk.dim(`  Name the file: badgr serve --runtime llama.cpp --hf-repo ${model} --hf-file <file>.gguf\n`));
+      process.exitCode = 1;
+      return;
+    }
+    console.log(chalk.dim(`  GGUF repo: serving ${picked} with llama.cpp (pass --hf-file to choose another file)`));
+    flags.runtime = 'llama.cpp';
+    flags.hfRepo = model;
+    flags.hfFile = picked;
+    model = null;
+  }
+
+  const startupTimeoutProblem = startupTimeoutError(flags.startupTimeout);
+  if (startupTimeoutProblem) {
+    console.error(chalk.red(`\n  ✗ ${startupTimeoutProblem}\n`));
+    process.exitCode = 1;
+    return;
+  }
+
   const customImage = flags.image || null;
   const isLlamaCpp = flags.runtime === 'llama.cpp';
   const isOllama = flags.runtime === 'ollama';
@@ -446,7 +632,38 @@ export async function serveCommand(config, args, chalk) {
     console.error(chalk.red('       badgr serve meta-llama/Llama-3.1-8B-Instruct'));
     console.error(chalk.red('       badgr serve --image ghcr.io/my-org/api:latest --gpu L40S'));
     console.error(chalk.red('       badgr serve --runtime llama.cpp --hf-repo org/repo --hf-file model.gguf'));
+    console.error(chalk.red('       badgr serve --target gpu-box-1 --image ... --cmd "..." --port 8000'));
     return;
+  }
+
+  // BYO raw-command endpoint mode: --cmd hands Badgr an exact launch
+  // command (env vars, custom flags, whatever the workload already needs)
+  // instead of Badgr building a vLLM invocation from --model. With
+  // --target <node> it runs on your own connected node; without it, it
+  // runs as a hosted service on Badgr-rented cloud capacity, subject to
+  // the server-side destructive/privileged/exfiltrating-pattern check --
+  // see run_serve_routes.py's ServeBody.command docstring.
+  if (flags.cmd) {
+    if (!customImage) {
+      console.error(chalk.red('\n  ✗ --cmd requires --image.\n'));
+      process.exitCode = 1;
+      return;
+    }
+    if (model) {
+      console.error(chalk.red('\n  ✗ --cmd and a model are mutually exclusive — the raw command already IS the full launch, including which model it loads.\n'));
+      process.exitCode = 1;
+      return;
+    }
+    if (!flags.port || !Number.isFinite(flags.port) || flags.port < 1 || flags.port > 65535) {
+      console.error(chalk.red('\n  ✗ --cmd requires --port <port> — Badgr cannot infer a port from an opaque command.\n'));
+      process.exitCode = 1;
+      return;
+    }
+    // The worker's own readiness poll (node_worker.py) defaults to
+    // /v1/models when no health_path is given — matches vLLM's own
+    // convention, the common case for this mode. An explicit
+    // --health-path overrides it either way (e.g. a non-vLLM server).
+    if (!flags.healthPath) flags.healthPath = '/v1/models';
   }
 
   // A dry run previews the plan only and never provisions or spends anything,
@@ -464,6 +681,10 @@ export async function serveCommand(config, args, chalk) {
     process.exitCode = 1;
     return;
   }
+  if (flags.funding !== undefined && !['paid', 'subsidized'].includes(String(flags.funding).toLowerCase())) {
+    console.error(chalk.red('  ✗ --funding must be "paid" or "subsidized"'));
+    process.exit(1);
+  }
   if (flags.maxCost !== undefined && (!Number.isFinite(flags.maxCost) || flags.maxCost <= 0)) {
     console.error(chalk.red('  ✗ --max-cost must be a number greater than 0'));
     process.exitCode = 1;
@@ -475,52 +696,19 @@ export async function serveCommand(config, args, chalk) {
     return;
   }
 
-  // Endpoints bill continuously — require explicit cost control. In an
-  // interactive terminal, ask for it right here instead of forcing a whole
-  // re-run of the command — but never invent consent: a non-TTY context
-  // (CI, piped input) or a cancelled/empty prompt still hard-fails exactly
-  // as before, and provisioning never starts without an explicit answer.
+  // --max-cost is optional: when omitted (and not --persistent/--dry-run),
+  // compute a conservative safe-ceiling default sized off the GPU tier this
+  // deployment will likely land on, rather than blocking on a prompt or a
+  // hard error. An explicit --max-cost or --persistent always overrides this.
+  let maxCostIsDefault = false;
   if (!flags.maxCost && !flags.persistent && !flags.dryRun) {
-    const example = model || (customImage ? '--image ...' : '<model>');
-    const failHard = () => {
-      console.error(chalk.red('\n  ✗ Endpoints bill continuously until stopped. Specify a spending limit:\n'));
-      console.error(chalk.dim(`    --max-cost 5           auto-stop when $5 is reached`));
-      console.error(chalk.dim(`    --persistent           run until you stop it manually\n`));
-      console.error(chalk.dim(`  Example:`));
-      console.error(chalk.dim(`    badgr serve ${example} --max-cost 10\n`));
-      process.exitCode = 1;
-    };
-
-    if (!process.stdin.isTTY) {
-      failHard();
-      return;
-    }
-
-    console.log(chalk.yellow('\n  Endpoints bill continuously until stopped — no spending limit was given.'));
-    const { createInterface } = await import('readline');
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
-    const answer = await new Promise(resolve => {
-      rl.question(
-        chalk.dim('  Enter a max spend in USD to auto-stop, or "persistent" to run until you stop it manually [Ctrl+C to cancel]: $'),
-        resolve,
-      );
-    });
-    rl.close();
-
-    const trimmed = answer.trim();
-    if (/^p(ersistent)?$/i.test(trimmed)) {
-      flags.persistent = true;
-      console.log(chalk.dim('  Running persistent — stop billing with `badgr down`.\n'));
-    } else {
-      const parsed = parseFloat(trimmed);
-      if (!trimmed || !Number.isFinite(parsed) || parsed <= 0) {
-        console.log(chalk.dim('\n  No valid answer given — not provisioning.\n'));
-        failHard();
-        return;
-      }
-      flags.maxCost = parsed;
-      console.log(chalk.dim(`  Max spend set to $${parsed.toFixed(2)}.\n`));
-    }
+    const gpuTierGuess = flags.gpu
+      ? flags.gpu
+      : (vllmAlias ? vllmAlias.gpu_type
+        : (customImage ? 'L40S'
+          : (isLlamaCpp ? _inferGgufProfile(flags.hfFile).gpus[0] : _inferServeProfile(effectiveModel).gpus[0])));
+    flags.maxCost = computeDefaultMaxCost({ gpuTier: gpuTierGuess, maxRuntimeMinutes: 60 });
+    maxCostIsDefault = true;
   }
 
   const envObj = parseEnvFlag(flags.env);
@@ -547,6 +735,27 @@ export async function serveCommand(config, args, chalk) {
     headerLines.push(['File', flags.hfFile]);
     trailingNote = 'Badgr will try a compatible route.';
     if (gpu === 'AUTO') sizeProfile = _inferGgufProfile(flags.hfFile);
+  } else if (flags.cmd) {
+    // Hosted (no --target) runs on a rented GPU; only --target runs on the caller's own node.
+    const _onOwnNode = Boolean(flags.target);
+    title = flags.openjev ? 'OpenJev decision API' : (_onOwnNode ? 'raw command (own node)' : 'raw command (rented GPU)');
+    headerLines.push(['Mode', flags.openjev
+      ? 'vLLM + helper/shim.py decision API, behind an endpoint key'
+      : (_onOwnNode ? 'raw command, your exact launch on your own node' : 'raw command, your exact launch on a rented GPU')]);
+    headerLines.push(['Port', String(flags.port)]);
+    const _detectedVerifyModel = flags.verifyModel || _inferServedModelName(flags.cmd);
+    if (_detectedVerifyModel) {
+      // A keyed serve is verified with a chat request sent with the endpoint key; an unkeyed one with a completion.
+      const _verifyKind = flags.endpointKey ? 'chat request, sent with the endpoint key,' : 'completion request';
+      headerLines.push(['Verify', `real ${_verifyKind} to "${_detectedVerifyModel}" once ready`
+        + (flags.verifyModel ? '' : ' (detected from --cmd)')]);
+    } else {
+      headerLines.push(['Verify', chalk.yellow('readiness/port-health only — no model detected in --cmd to test a real completion request against')]);
+    }
+    trailingNote = (flags.openjev
+      ? 'Badgr rents the GPU, runs the verified OpenJev configuration, and reports ready only after a real request is answered.\n  Spend is capped by --max-cost, and `badgr down <id>` stops billing.'
+      : 'Badgr provisions, tracks, health-checks, and gives you logs/restart/receipts for this exact command.\n  It never rebuilds or reinterprets it.')
+      + (_detectedVerifyModel ? '' : '\n  Pass --verify-model <name> to verify real inference, not just that the port is open.');
   } else if (customImage) {
     title = 'custom container';
     headerLines.push(['Mode', 'custom server']);
@@ -584,7 +793,7 @@ export async function serveCommand(config, args, chalk) {
     console.log(`  ${chalk.bold('Estimated workload:')}      ${sizeProfile.label}`);
     console.log(`  ${chalk.bold('Estimated minimum VRAM:')}  ${sizeProfile.vram}`);
   }
-  console.log(`  ${chalk.bold('Max cost:')}    ${flags.maxCost ? `$${flags.maxCost.toFixed(2)}` : chalk.dim('none')}`);
+  console.log(`  ${chalk.bold('Max cost:')}    ${flags.maxCost ? `$${flags.maxCost.toFixed(2)}${maxCostIsDefault ? chalk.dim(' (default — use --max-cost N to override)') : ''}` : chalk.dim('none')}`);
   console.log(`  ${chalk.bold('Auto-stop:')}   ${flags.maxCost ? 'enabled' : chalk.yellow('disabled — stop manually with badgr down')}`);
   if (trailingNote) {
     console.log();
@@ -605,41 +814,6 @@ export async function serveCommand(config, args, chalk) {
   const STAGE_TOTAL = 5;
   let stageN = 1;
 
-  // ── Duplicate check ────────────────────────────────────────────────────────
-  if (config.apiKey) {
-    try {
-      const existing = await listDeployments(config);
-      const ACTIVE = new Set(['running', 'provisioning', 'starting', 'queued']);
-      const duplicate = (existing.deployments ?? []).find(d =>
-        ACTIVE.has(d.status) &&
-        d.workload_type === 'endpoint' &&
-        (
-          (effectiveModel && d.model === effectiveModel) ||
-          (customImage && d.image === customImage) ||
-          (isLlamaCpp && d.image === LLAMA_CPP_IMAGE &&
-           d.env?.LLAMA_ARG_HF_REPO === flags.hfRepo && d.env?.LLAMA_ARG_HF_FILE === flags.hfFile)
-        )
-      );
-      if (duplicate) {
-        console.log(chalk.yellow(`\n  ⚠ This workload is already running:\n`));
-        console.log(`    ${chalk.cyan(duplicate.deployment_id)}  ${duplicate.gpu_type || ''}  $${(duplicate.cost_per_hour || 0).toFixed(2)}/hr`);
-        if (duplicate.endpoint_url) console.log(`    URL: ${chalk.cyan(duplicate.endpoint_url)}`);
-        console.log();
-        console.log(chalk.dim(`    Reuse:       Use the URL above`));
-        console.log(chalk.dim(`    Stop first:  badgr down ${duplicate.deployment_id}`));
-        console.log(chalk.dim(`    Launch new:  add --yes to this command`));
-        console.log();
-        if (!flags.yes) {
-          process.exitCode = 1;
-          return;
-        }
-        console.log(chalk.dim('  Launching another anyway (--yes).\n'));
-      }
-    } catch {
-      // non-fatal — skip duplicate check if API is unreachable
-    }
-  }
-
   const effectiveRegion = flags.region ? flags.region.toUpperCase() : undefined;
 
   // --target <node> — see node.js's resolveTargetNodeId for the shared
@@ -649,12 +823,22 @@ export async function serveCommand(config, args, chalk) {
   if (!_targetResolved.ok) { process.exitCode = 1; return; }
   const targetNodeId = _targetResolved.nodeId;
 
+  // A vLLM model endpoint gets a per-endpoint key. Generated here, not by the server, so a launch that detaches
+  // or times out (the server response never reaches us) still has the key to print.
+  // --endpoint-key opts a --cmd serve in too: the key reaches the container as BADGR_ENDPOINT_API_KEY, which the
+  // command can hand to its own service (e.g. SHIM_TOKEN="$BADGR_ENDPOINT_API_KEY"), and Badgr's checks send it.
+  const clientEndpointKey = ((effectiveModel && !isLlamaCpp && !customImage && !isOllama && !flags.cmd && !targetNodeId)
+    || (flags.cmd && flags.endpointKey && !targetNodeId))
+    ? `bge_${randomBytes(32).toString('base64url')}`
+    : null;
+
   function buildBody(gpuOverride, tierOverride) {
     const effectiveEnv = isLlamaCpp
       ? { LLAMA_ARG_HF_REPO: flags.hfRepo, LLAMA_ARG_HF_FILE: flags.hfFile, ...envObj }
       : envObj;
     return {
       ...(effectiveModel ? { model: effectiveModel } : {}),
+      ...(clientEndpointKey ? { endpoint_api_key: clientEndpointKey } : {}),
       ...(isLlamaCpp ? { image: LLAMA_CPP_IMAGE } : customImage ? { image: customImage } : {}),
       ...(isOllama ? { runtime: 'ollama' } : {}),
       ...(flags.task ? { task: flags.task } : {}),
@@ -667,8 +851,21 @@ export async function serveCommand(config, args, chalk) {
       ...(Object.keys(effectiveEnv).length > 0 ? { env: effectiveEnv } : {}),
       ...(flags.maxCost ? { max_cost_usd: flags.maxCost } : {}),
       ...(flags.idleTimeout ? { idle_timeout_minutes: flags.idleTimeout } : {}),
+      ...(flags.startupTimeout ? { startup_timeout_minutes: flags.startupTimeout } : {}),
+      ...(flags.funding ? { funding_tier: flags.funding.toLowerCase() } : {}),
+      ...(flags.gpuStrict ? { gpu_strict: true } : {}),
+      ...(flags.minDiskGb ? { min_disk_gb: flags.minDiskGb } : {}),
       ...(flags.healthPath ? { health_path: flags.healthPath } : {}),
+      // Server-side duplicate guard (same launch spec already live); --yes launches another anyway.
+      ...(flags.yes ? { allow_duplicate: true } : {}),
       ...(flags.vllmArgs?.length ? { extra_args: flags.vllmArgs } : {}),
+      // Non-login shell: `bash -l` sources /etc/profile, which resets PATH and can shadow
+      // a custom image's own Python/venv with the system one.
+      ...(flags.cmd ? { command: ['bash', '-c', flags.cmd] } : {}),
+      ...(flags.cmd ? { port: flags.port } : {}),
+      ...(flags.cmd && flags.verifyModel ? { verify_model: flags.verifyModel } : {}),
+      ...(flags.cmd && flags.mounts?.length ? { mounts: flags.mounts } : {}),
+      ...(flags.profile ? { profile: flags.profile.name, profile_version: flags.profile.version } : {}),
       ...(targetNodeId ? { target: { type: 'customer_node', node_id: targetNodeId } } : {}),
     };
   }
@@ -682,6 +879,7 @@ export async function serveCommand(config, args, chalk) {
   console.log(chalk.dim('  Routing and provisioning...'));
 
   let dep;
+  const launchStartedMs = Date.now();
   try {
     dep = await callWithFallback(
       '/serve',
@@ -690,9 +888,16 @@ export async function serveCommand(config, args, chalk) {
       effectiveTier,
       chalk,
       { thing: 'endpoint', cmd: 'badgr serve' },
-      { allowTier2Fallback: !flags.noMarketplaceFallback },
+      // adoptOnTimeout: a 503 PROVISIONING_TIMEOUT that names the deployment means it is still being created on the server;
+      // follow it instead of failing (and never submit a second, billable /serve).
+      { allowTier2Fallback: !flags.noMarketplaceFallback, adoptOnTimeout: true },
     );
   } catch (err) {
+    if (err.isDuplicate) {
+      printDuplicateServe(err, chalk);
+      process.exitCode = 1;
+      return;
+    }
     if (err.isPaymentRequired) {
       console.error(chalk.yellow(err.message));
       const rerun = `badgr serve ${args.join(' ')}`;
@@ -700,10 +905,40 @@ export async function serveCommand(config, args, chalk) {
       process.exitCode = 1;
       return;
     }
-    // CapacityError message is pre-formatted with chalk
-    console.error(err.message);
-    process.exitCode = 1;
-    return;
+    // A client-side timeout is not a failed launch: the backend keeps
+    // provisioning (and billing) after we stop waiting. Adopt the deployment it
+    // created and continue as a detached launch instead of reporting failure.
+    if (isClientTimeout(err)) {
+      const wanted = buildBody();
+      const recovered = await recoverTimedOutLaunch(config, launchStartedMs, d =>
+        wanted.model ? d.model === wanted.model : wanted.image ? d.image === wanted.image : true, { onAmbiguous: (c) => console.log(chalk.yellow(`\n  ⏳ The launch continues server-side, but ${c.length} deployments match it, so Badgr will not guess which is yours: ${c.map(x => x.deployment_id).join(', ')}.\n  Run \`badgr status\` to identify yours, and \`badgr down <id>\` for any you do not want billing.\n`)) });
+      if (recovered) {
+        console.log(chalk.yellow(`\n  ⏳ Still provisioning after the CLI wait window — launch continues server-side as ${recovered.deployment_id}.\n`));
+        dep = recovered;
+        // OpenJev is a one-command serve: keep waiting for it to be ready (and print the key and request) rather
+        // than detaching, since its model load alone can outlast the launch call.
+        if (!flags.openjev) {
+          flags.detach = true;
+          flags.noWait = true;
+        } else {
+          // The listing entry has no endpoint URL until the route is mapped; wait for it (bounded) so the readiness
+          // wait below has something to poll. The first poll is immediate.
+          const urlDeadline = Date.now() + 10 * 60 * 1000;
+          for (let first = true; !dep.endpoint_url && Date.now() < urlDeadline; first = false) {
+            if (!first) await new Promise(r => setTimeout(r, 3000));
+            try {
+              dep = await callApi(`/deployments/${dep.deployment_id}`, { apiKey: config.apiKey, baseUrl: config.baseUrl, timeoutMs: 10_000 });
+            } catch { /* keep polling until the deadline */ }
+          }
+        }
+      }
+    }
+    if (!dep) {
+      // CapacityError message is pre-formatted with chalk
+      console.error(err.message);
+      process.exitCode = 1;
+      return;
+    }
   }
 
   addDeployment({
@@ -720,6 +955,8 @@ export async function serveCommand(config, args, chalk) {
     costPerHour: dep.cost_per_hour || 0,
     providerRoute: dep.provider ?? null,
     tier:          dep.tier ?? null,
+    // Kept locally so `badgr key <id>` can show it again; a hosted --cmd serve is the only kind that stores one.
+    ...(flags.cmd && clientEndpointKey ? { endpointKey: clientEndpointKey } : {}),
   });
 
   const rcptId = dep.receipt_id || generateReceiptId();
@@ -741,11 +978,34 @@ export async function serveCommand(config, args, chalk) {
 
   // ── Fix 7: never fall back to config.baseUrl for endpoint health check ─────
   const endpointUrl = dep.endpoint_url || dep.openai_base_url;
+  if (!endpointUrl && flags.detach) {
+    // A detached launch is accepted before it has an endpoint (that is the point of --detach, and also
+    // how a launch adopted after a client timeout looks). It is not a failure and must not exit 1.
+    updateReceipt(rcptId, { status: dep.status ?? 'provisioning' });
+    console.log(chalk.green(`\n  Launch accepted. Deployment: ${dep.deployment_id}\n`));
+    console.log(`  ${chalk.bold('Status:')}       ${chalk.cyan(`badgr status ${dep.deployment_id}`)}`);
+    console.log(`  ${chalk.bold('Watch logs:')}   ${chalk.cyan(`badgr logs ${dep.deployment_id} --follow`)}`);
+    console.log(`  ${chalk.bold('Stop billing:')} ${chalk.cyan(`badgr down ${dep.deployment_id}`)}`);
+    if (clientEndpointKey) {
+      console.log(`  ${chalk.bold('API key:')}      ${chalk.yellow(clientEndpointKey)}`);
+      console.log(chalk.dim('    Shown once — copy it now. It works as soon as the endpoint is ready; scoped to this endpoint only.'));
+    }
+    console.log(chalk.dim('\n  Detached. The endpoint is still starting and billing continues until you stop it.\n'));
+    return;
+  }
   if (!endpointUrl) {
     console.error(chalk.red(
       `\n  ✗ Deployment ${dep.deployment_id} has no endpoint URL yet.\n` +
       `  Run: badgr status ${dep.deployment_id}\n`
     ));
+    // The deployment is still running on the server and billing continues, and the endpoint key was generated
+    // here: without printing it now, a startup that outlasts this command leaves a live endpoint nobody can call
+    // (the server keeps only the key's hash). Same wording as the --detach path.
+    if (clientEndpointKey) {
+      console.log(`  ${chalk.bold('API key:')}      ${chalk.yellow(clientEndpointKey)}`);
+      console.log(chalk.dim('    Shown once — copy it now. It works as soon as the endpoint is ready; scoped to this endpoint only.'));
+    }
+    console.log(chalk.dim(`  The endpoint may still be starting and billing continues until you stop it: badgr down ${dep.deployment_id}\n`));
     updateReceipt(rcptId, { status: 'no_endpoint_url' });
     process.exitCode = 1;
     return;
@@ -763,12 +1023,27 @@ export async function serveCommand(config, args, chalk) {
 
   // Shared reporting for "deployment failed to start" — hit from both the
   // pre-poll status check and the waitForEndpoint poll loop below.
-  function reportDeployFailure(failReason, failureInfo = {}) {
+  async function reportDeployFailure(failReason, failureInfo = {}) {
     console.error(formatCliError('HEALTH_CHECK_DEPLOY_FAILED', {
       deploymentId: dep.deployment_id,
       failReason,
     }, chalk));
     _printFailureClass(chalk, { failure_class: failureInfo.failureClass, next_action: failureInfo.nextAction });
+    // Customer-safe per-attempt/aggregate-result evidence (see backend's
+    // customer_presenter.serve_attempt_summary) -- reuses the exact same
+    // /logs endpoint `badgr logs` calls rather than a second failure API,
+    // best-effort since a launch that never reached the reliability engine
+    // has no such block to show.
+    try {
+      const { logs } = await getDeploymentLogs(config, dep.deployment_id);
+      const block = extractServeAttemptsBlock(logs ?? []);
+      if (block && block.length) {
+        console.error();
+        for (const line of block) console.error(chalk.dim(`  ${line}`));
+      }
+    } catch {
+      // Best-effort only — the failure_class/next_action above already ran.
+    }
     if (gatedHintNeeded) {
       const rerun = args.join(' ');
       const retryCmd = rerun.includes('HF_TOKEN=') ? rerun : `${rerun} --env HF_TOKEN=$HF_TOKEN`;
@@ -806,7 +1081,7 @@ export async function serveCommand(config, args, chalk) {
         timeoutMs: 10_000,
       });
       if (['failed', 'terminated', 'error'].includes(latest.status)) {
-        reportDeployFailure(latest.error || latest.status, {
+        await reportDeployFailure(latest.error || latest.status, {
           failureClass: latest.failure_class ?? null, nextAction: latest.next_action ?? null,
         });
         return;
@@ -817,12 +1092,15 @@ export async function serveCommand(config, args, chalk) {
 
     const loadingStageLine = _stage(loadingStageN, STAGE_TOTAL, 'Loading model...');
     const healthResult = await waitForEndpoint(
-      dep.deployment_id, config, VLLM_SERVE_WAIT_MS, chalk, resolvedHealthPath,
-      { costPerHour: dep.cost_per_hour || 0, maxCost: flags.maxCost || null, stageLine: loadingStageLine },
+      dep.deployment_id, config,
+      flags.openjev && flags.startupTimeout ? flags.startupTimeout * 60 * 1000 : VLLM_SERVE_WAIT_MS,
+      chalk, resolvedHealthPath,
+      { costPerHour: dep.cost_per_hour || 0, maxCost: flags.maxCost || null, stageLine: loadingStageLine,
+        startupBudgetSec: flags.startupTimeout ? flags.startupTimeout * 60 : null },
     );
 
     if (healthResult.depFailed) {
-      reportDeployFailure(healthResult.failReason, {
+      await reportDeployFailure(healthResult.failReason, {
         failureClass: healthResult.failureClass, nextAction: healthResult.nextAction,
       });
       return;
@@ -858,13 +1136,25 @@ export async function serveCommand(config, args, chalk) {
   if (endpointReady) {
     console.log(chalk.green('\n  ✓ Endpoint ready\n'));
   } else {
-    console.log(chalk.yellow('\n  ⏳ Endpoint still starting — model download may still be in progress.\n'));
-    console.log(`  ${chalk.bold('Stop billing now:')}   ${chalk.dim(`badgr down ${dep.deployment_id}`)}`);
-    console.log(`  ${chalk.bold('Continue watching:')}  ${chalk.dim(`badgr logs ${dep.deployment_id}`)}`);
+    if (flags.detach) {
+      console.log(chalk.green(`\n  Launch accepted. Deployment: ${dep.deployment_id}\n`));
+      console.log(`  ${chalk.bold('Status:')}       ${chalk.cyan(`badgr status`)}`);
+      console.log(`  ${chalk.bold('Watch logs:')}   ${chalk.cyan(`badgr logs ${dep.deployment_id} --follow`)}`);
+      console.log(`  ${chalk.bold('Stop billing:')} ${chalk.cyan(`badgr down ${dep.deployment_id}`)}`);
+      console.log(chalk.dim('\n  Detached. The endpoint is still starting and billing continues until you stop it.\n'));
+    } else {
+      console.log(chalk.yellow('\n  ⏳ Endpoint still starting — model download may still be in progress.\n'));
+      console.log(`  ${chalk.bold('Stop billing now:')}   ${chalk.dim(`badgr down ${dep.deployment_id}`)}`);
+      console.log(`  ${chalk.bold('Continue watching:')}  ${chalk.dim(`badgr logs ${dep.deployment_id}`)}`);
+    }
+    if (clientEndpointKey && !dep.endpoint_api_key) {
+      console.log(`  ${chalk.bold('API key:')}      ${chalk.yellow(clientEndpointKey)}`);
+      console.log(chalk.dim('    Shown once — copy it now. It works as soon as the endpoint is ready; scoped to this endpoint only.'));
+    }
     console.log();
   }
 
-  // dep.service_url is the Badgr-owned https://<id>.serve.aibadgr.com URL
+  // dep.service_url is the Badgr-owned https://aibadgr.com/s/<id> URL
   // once that proxy is actually live (server-side) --
   // until then it's absent/equal to endpointUrl, so this falls back to the
   // raw provider URL exactly as before. Only the customer-facing display
@@ -872,12 +1162,33 @@ export async function serveCommand(config, args, chalk) {
   // still talk to the real internal endpointUrl directly.
   const displayUrl = dep.service_url || endpointUrl;
   console.log(`  ${chalk.bold('Base URL:')}     ${chalk.cyan(displayUrl)}`);
+  // vLLM's OpenAI-compatible server nests every route under /v1 (e.g.
+  // /v1/completions, /v1/chat/completions, /v1/models) -- displayUrl itself
+  // is just the bare host/proxy path with no /v1, so every example below
+  // that hits one of those routes needs it appended, or it 404s against the
+  // real server. Ollama's native API (the other branch below) has no /v1
+  // prefix and is unaffected.
+  const v1Url = `${displayUrl}/v1`;
   if (isLlamaCpp) {
     console.log(`  ${chalk.bold('HF Repo:')}      ${flags.hfRepo}`);
     console.log(`  ${chalk.bold('HF File:')}      ${flags.hfFile}`);
   }
+  else if (flags.cmd) {
+    // A custom command serves whatever it launches; the deployment's default model id is not that model.
+    const servedModel = flags.openjev ? 'openjev/openjev' : (flags.verifyModel || _inferServedModelName(flags.cmd));
+    if (servedModel) console.log(`  ${chalk.bold('Model:')}        ${servedModel}`);
+  }
   else if (dep.model || effectiveModel) console.log(`  ${chalk.bold('Model:')}        ${dep.model || effectiveModel}`);
   if (customImage)        console.log(`  ${chalk.bold('Image:')}        ${customImage}`);
+  // BYO automatic recovery can swap the image mid-launch (RUNTIME_INCOMPATIBLE
+  // retry — see run_serve_routes.py's _byo_attempt_serve) when the shallow
+  // vendor-default guess above didn't actually work. Surface that instead
+  // of silently showing the original guess as if it were what ran — the
+  // corrected image is also what gets remembered for a repeat run of this
+  // same script on this node (byo_preflight.py's KnownGoodExecutionProfile).
+  if (flags.cmd && dep.image && customImage && dep.image !== customImage) {
+    console.log(chalk.yellow(`  ${chalk.bold('Image (corrected):')} ${dep.image} — the inferred default above didn't run; this one did, and is now remembered for this script on this node.`));
+  }
   if (flags.maxCost) console.log(`  ${chalk.bold('Max cost:')}     $${flags.maxCost.toFixed(2)}`);
   if (flags.idleTimeout) console.log(`  ${chalk.bold('Idle timeout:')} ${flags.idleTimeout}m (auto-stops if idle — see Heartbeat below)`);
   // A `serve` endpoint keeps running (and billing) after this command
@@ -892,9 +1203,28 @@ export async function serveCommand(config, args, chalk) {
   console.log();
   console.log(chalk.dim('  Billing continues until you run: ') + chalk.cyan(`badgr down ${dep.deployment_id}`));
 
+  // A keyed hosted --cmd serve (OpenJev included): the key is only printed on the not-ready path above, so show it
+  // here once the endpoint is ready, with a request that works against it.
+  if (endpointReady && flags.cmd && clientEndpointKey) {
+    console.log(`  ${chalk.bold('Endpoint:')}     ${chalk.cyan(displayUrl || '')}`);
+    console.log(`  ${chalk.bold('API key:')}      ${chalk.yellow(clientEndpointKey)}`);
+    console.log(chalk.dim(`    Shown now; run badgr key ${dep.deployment_id} to see it again. Scoped to this endpoint only.`));
+    if (flags.openjev) {
+      console.log(`  ${chalk.bold('Decision request:')}`);
+      console.log(chalk.dim(openJevExampleRequest(displayUrl, clientEndpointKey).split('\n').map(l => `    ${l}`).join('\n')));
+    }
+    console.log();
+  }
+
   if (endpointReady && isOllama) {
+    // Ollama has no auth of its own; Badgr's gateway enforces this per-endpoint key (shown exactly once).
+    if (dep.endpoint_api_key) {
+      console.log(`  ${chalk.bold('API key:')}      ${chalk.yellow(dep.endpoint_api_key)}`);
+      console.log(chalk.dim('    Shown once — copy it now. This key is scoped to this endpoint only.'));
+    }
     console.log(`  ${chalk.bold('Test with curl:')}`);
     console.log(chalk.dim(`    curl ${displayUrl}/api/generate \\`));
+    if (dep.endpoint_api_key) console.log(chalk.dim(`      -H "Authorization: Bearer <your endpoint key>" \\`));
     console.log(chalk.dim(`      -H "Content-Type: application/json" \\`));
     console.log(chalk.dim(`      -d '{"model":"${dep.model || effectiveModel}","prompt":"Hello","stream":false}'`));
     console.log();
@@ -934,22 +1264,22 @@ export async function serveCommand(config, args, chalk) {
       : null;
     console.log(`  ${chalk.bold('Test with curl:')}`);
     if (showChatExample) {
-      console.log(chalk.dim(`    curl ${displayUrl}/chat/completions \\`));
+      console.log(chalk.dim(`    curl ${v1Url}/chat/completions \\`));
       console.log(chalk.dim(`      -H "Authorization: Bearer ${authKey}" -H "Content-Type: application/json" \\`));
       console.log(chalk.dim(`      -d '{"model":"${sdkModel}","messages":[{"role":"user","content":"Hello"}]}'`));
       if (unconfirmedNote) console.log(unconfirmedNote);
     } else if (showCompletionsExample) {
-      console.log(chalk.dim(`    curl ${displayUrl}/completions \\`));
+      console.log(chalk.dim(`    curl ${v1Url}/completions \\`));
       console.log(chalk.dim(`      -H "Authorization: Bearer ${authKey}" -H "Content-Type: application/json" \\`));
       console.log(chalk.dim(`      -d '{"model":"${sdkModel}","prompt":"Hello","max_tokens":32}'`));
       if (unconfirmedNote) console.log(unconfirmedNote);
     } else if (capabilityUnverified) {
       console.log(chalk.yellow('    Capability not verified yet — check available models first:'));
-      console.log(chalk.dim(`    curl ${displayUrl}/models -H "Authorization: Bearer ${authKey}"`));
+      console.log(chalk.dim(`    curl ${v1Url}/models -H "Authorization: Bearer ${authKey}"`));
     }
     console.log(`  ${chalk.bold('Use with OpenAI SDK:')}`);
     console.log(chalk.dim(`    from openai import OpenAI`));
-    console.log(chalk.dim(`    client = OpenAI(base_url="${displayUrl}", api_key="${authKey}")`));
+    console.log(chalk.dim(`    client = OpenAI(base_url="${v1Url}", api_key="${authKey}")`));
     if (flags.task === 'transcribe') {
       console.log(chalk.dim(`    with open("audio.mp3", "rb") as f:`));
       console.log(chalk.dim(`        t = client.audio.transcriptions.create(model="${sdkModel}", file=f, response_format="text")`));

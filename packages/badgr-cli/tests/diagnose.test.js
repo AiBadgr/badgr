@@ -449,6 +449,79 @@ describe('diagnoseCommand', () => {
     expect(printed).not.toContain('Badgr job:');
   });
 
+  it('prints the evidence-backed diagnosis alongside a NEEDS INFO caused only by a missing executable artifact', async () => {
+    callApi.mockResolvedValueOnce(extractResponse({
+      extraction: {
+        missing_information: [
+          'Executable artifact required: provide a repository, container image, or workflow to inspect.',
+          'Launch instructions required: no executable command or entrypoint was found in the supplied artifacts.',
+        ],
+        diagnosis: {
+          likely_issue: 'vLLM serving DeepSeek-V4.1-Flash crashes under high concurrency.',
+          evidence: { errors: ['Triton dsv4_topk illegal memory access'], hardware_requirements: [], models: [], docker_images: [], commands: [] },
+          classification: 'runtime_or_kernel_error',
+          suspected_cause: { suspected_cause: 'illegal_memory_access', confidence: 'high', evidence: ['Triton dsv4_topk illegal memory access'] },
+          smallest_bounded_proof: {
+            field: 'max_num_seqs', from: '1024', to: '256', change: 'max_num_seqs: 1024 → 256', rationale: 'x',
+            evidence: { current: 'max_num_seqs=1024', known_good: 'max_num_seqs=256' },
+          },
+          execution_requires: [],
+        },
+      },
+    }));
+    await diagnoseCommand(config, ['crash log pasted here'], chalk);
+
+    const printed = stdout();
+    expect(printed).toContain('Verdict: NEEDS INFO');
+    expect(printed).toContain('vLLM serving DeepSeek-V4.1-Flash crashes under high concurrency.');
+    expect(printed).toContain('max_num_seqs: 1024 → 256');
+    expect(printed).toContain('runtime/kernel error (illegal memory access)');
+    expect(printed).toContain('Missing:');
+    expect(printed).toContain('- Executable artifact required: provide a repository, container image, or workflow to inspect.');
+  });
+
+  it('prints a plain classification label with no parenthetical when no suspected cause is established', async () => {
+    callApi.mockResolvedValueOnce(extractResponse({
+      extraction: {
+        missing_information: [
+          'Executable artifact required: provide a repository, container image, or workflow to inspect.',
+          'Launch instructions required: no executable command or entrypoint was found in the supplied artifacts.',
+        ],
+        diagnosis: {
+          likely_issue: 'vLLM serving crashes with a CUDA out-of-memory error.',
+          evidence: { errors: ['CUDA error: out of memory'], hardware_requirements: [], models: [], docker_images: [], commands: [] },
+          classification: 'out_of_memory',
+          suspected_cause: null,
+          smallest_bounded_proof: null,
+          execution_requires: [],
+        },
+      },
+    }));
+    await diagnoseCommand(config, ['oom crash log pasted here'], chalk);
+
+    const printed = stdout();
+    expect(printed).toContain('Classification: out of memory');
+    expect(printed).not.toContain('illegal memory access');
+  });
+
+  it('never prints a diagnosis block for a static incompatibility even when one is present', async () => {
+    callApi.mockResolvedValueOnce(extractResponse({
+      static_incompatibilities: ['Image is linux/arm64, GPU fleet is linux/amd64'],
+      extraction: {
+        diagnosis: {
+          likely_issue: 'should never render here',
+          evidence: { errors: [], hardware_requirements: [], models: [], docker_images: [], commands: [] },
+          classification: null, smallest_bounded_proof: null, execution_requires: [],
+        },
+      },
+    }));
+    await diagnoseCommand(config, ['vllm/vllm-openai:latest'], chalk);
+
+    const printed = stdout();
+    expect(printed).toContain('Verdict: NEEDS INFO');
+    expect(printed).not.toContain('should never render here');
+  });
+
   it('prints Verdict: NEEDS INFO for a static incompatibility', async () => {
     callApi.mockResolvedValueOnce(extractResponse({
       static_incompatibilities: ['Image is linux/arm64, GPU fleet is linux/amd64'],

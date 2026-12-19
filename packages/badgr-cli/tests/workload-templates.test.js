@@ -246,7 +246,7 @@ describe('comfyuiCommand', () => {
     const bodyBuilder = fallback.callWithFallback.mock.calls[0][2];
     const body = bodyBuilder();
     expect(body.env.COMFYUI_WORKFLOW_B64).toBe(Buffer.from(wfContent).toString('base64'));
-    expect(body.image).toBe('yanwk/comfyui-boot:cu126-megapak');
+    expect(body.image).toMatch(/^yanwk\/comfyui-boot:cu126-megapak@sha256:[0-9a-f]{64}$/);
   });
 
   it('skips health check when --no-wait', async () => {
@@ -481,7 +481,7 @@ describe('trainCommand', () => {
 
     const bodyBuilder = fallback.callWithFallback.mock.calls[0][2];
     const body = bodyBuilder();
-    expect(body.image).toBe('winglian/axolotl:main-latest');
+    expect(body.image).toBe('winglian/axolotl:main-latest@sha256:60a076aecc9085d712b4511239b2fd4f3b58575c71880d83384ec7cec1e4d5c7');
   });
 
   it('encodes config as TRAIN_CONFIG_B64', async () => {
@@ -693,7 +693,7 @@ describe('transcribeCommand', () => {
     const bodyBuilder = fallback.callWithFallback.mock.calls[0][2];
     const body = bodyBuilder();
     expect(body.env.AUDIO_URL).toBe('s3://bucket/audio.mp3');
-    expect(body.image).toBe('fedirz/faster-whisper-server:latest-cuda');
+    expect(body.image).toBe('fedirz/faster-whisper-server:latest-cuda@sha256:0b64050ad0b9244745746b652473ee42a8d5454d501877a252c3e65f631ffc99');
   });
 
   it('passes AUDIO_B64 env var for small local file', async () => {

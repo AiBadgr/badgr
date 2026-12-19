@@ -279,6 +279,22 @@ describe('buildTemplateFlags', () => {
     const flags = buildTemplateFlags(TEMPLATE_MAP['comfyui'], { persistent: true });
     expect(flags).toContain('--persistent');
   });
+
+  it('--yes, --startup-timeout and --idle-timeout reach an endpoint template (duplicate guard escape hatch)', () => {
+    const o = parseTemplateOverrides(['--yes', '--startup-timeout', '900', '--idle-timeout', '30', '--detach']);
+    const flags = buildTemplateFlags(TEMPLATE_MAP['comfyui'], o);
+    expect(flags).toContain('--yes');
+    expect(flags).toContain('--detach');
+    expect(flags.slice(flags.indexOf('--startup-timeout'))[1]).toBe('900');
+    expect(flags.slice(flags.indexOf('--idle-timeout'))[1]).toBe('30');
+  });
+
+  it('serve-only flags are not emitted for a job template (badgr run does not parse them)', () => {
+    const job = TEMPLATES.find(t => t.type === 'job');
+    const flags = buildTemplateFlags(job, parseTemplateOverrides(['--yes', '--startup-timeout', '900']));
+    expect(flags).not.toContain('--yes');
+    expect(flags).not.toContain('--startup-timeout');
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -394,7 +410,7 @@ describe('badgr serve template <name>', () => {
     await p;
 
     const [, opts] = api.callApi.mock.calls[0];
-    expect(opts.body.image).toBe('yanwk/comfyui-boot:cu126-megapak');
+    expect(opts.body.image).toMatch(/^yanwk\/comfyui-boot:cu126-megapak@sha256:[0-9a-f]{64}$/);
     expect(process.exitCode).toBeFalsy();
   });
 
@@ -428,7 +444,7 @@ describe('badgr serve template <name>', () => {
     await p;
 
     const [, opts] = api.callApi.mock.calls[0];
-    expect(opts.body.image).toBe('michaelmanleyx/llama-cpp:server-cuda');
+    expect(opts.body.image).toBe('michaelmanleyx/llama-cpp:server-cuda@sha256:58f61a5dd0d04d997cecb1937c5f3e281715c87ffafa1335be7fc3272baceef0');
     expect(process.exitCode).toBeFalsy();
   });
 

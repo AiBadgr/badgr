@@ -1,7 +1,10 @@
+import { existsSync } from 'fs';
 import { runCommand, parseRunArgs } from './run.js';
 import { runJob } from './job.js';
 import { getCredential, setCredential, PROVIDER_ENV_KEYS, MODEL_PROVIDERS, KNOWN_MODEL_PROVIDERS, ENV_KEYS_FOR_API_KIND } from '../credentials.js';
 import { VM_CLASSES, LAUNCH_VM_SIZES, vmClassForWorkload } from '../spec.js';
+import { resolveLaunchRepo, rememberLaunchRepo } from '../repoResolve.js';
+import { inferAcceptanceCommand } from '../repoEvidence.js';
 
 // Phase 1 supports these coding/testing workloads via shorthand. Do not add
 // more here without a real prepared image behind them — see
@@ -120,7 +123,10 @@ const _VALUE_FLAGS = {
   '--provider': 'provider', '--model': 'model', '--base-url': 'baseUrl',
   // When present, routes to POST /v1/jobs (type: agent) instead of the
   // plain badgr-launch GPU/CPU run path.
-  '--eval-command': 'evalCommand', '--eval': 'evalCommand',
+  '--eval-command': 'evalCommand', '--eval': 'evalCommand', '--check': 'evalCommand',
+  // Repo to run the agent against — only meaningful on the Job API path
+  // (--eval-command/--eval/--check); see the flags.repo guard below.
+  '--repo': 'repo', '--repository': 'repo',
 };
 const _REPEATABLE_FLAGS = { '--env': 'env', '--artifacts': 'artifacts' };
 
@@ -196,6 +202,30 @@ const _ALL_FLAG_NAMES = new Set([
 // block: a genuine task might legitimately contain a token that happens to
 // match a flag name, and the spec requires the task always reach the agent
 // unchanged — so we warn, but never alter or drop anything from it.
+// A flag typed AFTER the task ("badgr launch cline "task" --max-cost 5 --yes") is a mistake, never task text: the
+// agent would receive the flag as instructions and the real cap/behaviour would silently not apply (the cap defaults
+// to $2.00). Only the TRAILING run of recognised Badgr flags (and their values) is treated this way, so a task that
+// merely mentions a flag name mid-sentence ("Fix the --output bug") is untouched. `--yes`/`-y` are included because
+// users routinely add them and launch has no such flag.
+function findTrailingMisplacedFlags(task) {
+  const tokens = task.split(' ');
+  const isFlag = t => _ALL_FLAG_NAMES.has(t) || t === '--yes' || t === '-y';
+  // A flag followed by a value is only recognised for flags that take a NUMBER (and only with a numeric value): for the
+  // free-text flags ("--output bug") a trailing pair cannot be told apart from ordinary prose, so those stay a warning.
+  const numericFlags = new Set(['--max-cost', '--max-runtime', '--count', '--max-price']);
+  const found = [];
+  let end = tokens.length;
+  while (end > 1) {                       // the task always keeps at least its first word
+    const t = tokens[end - 1];
+    if (isFlag(t)) { found.unshift(t); end -= 1; continue; }
+    if (end >= 3 && numericFlags.has(tokens[end - 2]) && /^\d+(\.\d+)?$/.test(t)) {
+      found.unshift(tokens[end - 2], t); end -= 2; continue;
+    }
+    break;
+  }
+  return found;
+}
+
 function warnIfTaskMayHaveSwallowedAFlag(task, chalk) {
   const tokens = task.split(' ');
   const suspect = tokens.filter(t => _ALL_FLAG_NAMES.has(t));
@@ -211,6 +241,7 @@ function warnIfTaskMayHaveSwallowedAFlag(task, chalk) {
  * badgr launch opencode "<task>"    — prompts inline for an OpenAI key if not connected
  * badgr launch commandcode "<task>" — prompts inline for a Command Code key if not connected
  * badgr launch playwright ["<task>"] — no credential; task is a display label only
+ * badgr launch claude --check "npm test" --repo <repo> "<task>" — tracked as an agent Job with a real acceptance command
  * badgr launch <source> -- <command> — explicit form / advanced escape hatch
  * badgr launch <source> --cmd "<command>"
  *
@@ -245,7 +276,31 @@ export async function launchCommand(config, args, chalk) {
     return launchDirectWorkload(config, firstArg, args.slice(1), chalk);
   }
 
+  // `badgr launch "<task>"` — the bare-task Launch lane (spec §27-36): a
+  // freeform natural-language task with no workload keyword and no
+  // explicit source. Anything that looks like a source (a local path, a
+  // git/http(s) URL, or the explicit `-- <command>` escape hatch) still
+  // goes through launchExplicitForm below, unchanged.
+  if (!args.includes('--') && !firstArg.startsWith('--') && !_looksLikeSource(firstArg)) {
+    return launchTaskCommand(config, args, chalk);
+  }
+
   return launchExplicitForm(config, args, chalk);
+}
+
+// A token that names a real source for the explicit `badgr launch <source>
+// -- <command>` form, not freeform task text — checked structurally
+// (syntax only, exactly like `run.js`'s own `_isLocalPath`/`_isGitHubUrl`),
+// never by guessing intent from the words themselves.
+function _looksLikeSource(token) {
+  if (token === '.' || token.startsWith('./') || token.startsWith('../') || token.startsWith('/')) return true;
+  if (/^https?:\/\//i.test(token) || token.startsWith('git@')) return true;
+  try {
+    if (existsSync(token)) return true;
+  } catch {
+    // ignore — fall through to "not a source"
+  }
+  return false;
 }
 
 // Validates an explicit `--size`, or applies the deterministic
@@ -359,6 +414,15 @@ async function launchAgentWorkload(config, agentName, rawArgs, chalk) {
     return;
   }
 
+  const misplacedFlags = findTrailingMisplacedFlags(task);
+  if (misplacedFlags.length) {
+    console.error(chalk.red(`\n  ✗ "${misplacedFlags.join(' ')}" comes after the task, so it would be sent to the agent as part of the task and NOT applied.\n`));
+    console.error(chalk.dim(`    Put Badgr flags before the task: badgr launch ${agentName} [--flags] "<task>"`));
+    console.error(chalk.dim('    Nothing was launched.\n'));
+    process.exitCode = 1;
+    return;
+  }
+
   warnIfTaskMayHaveSwallowedAFlag(task, chalk);
 
   // When --eval-command is given, route to the agent Job type
@@ -378,6 +442,7 @@ async function launchAgentWorkload(config, agentName, rawArgs, chalk) {
       agent:       agentName,
       instruction: task,
       check:       flags.evalCommand,
+      repository:  flags.repo,
       provider:    flags.provider,
       model:       flags.model,
       maxCost:     flags.maxCost,
@@ -385,6 +450,13 @@ async function launchAgentWorkload(config, agentName, rawArgs, chalk) {
       dryRun:      flags.dryRun,
       detach:      flags.detach,
     }, chalk);
+  }
+
+  if (flags.repo) {
+    console.error(chalk.red(`\n  ✗ --repo/--repository requires --check (or --eval-command) — it only applies to the agent Job API path.\n`));
+    console.error(chalk.dim(`  Example: badgr launch ${agentName} --check "npm test" --repo ${flags.repo} "Fix the checkout bug"\n`));
+    process.exitCode = 1;
+    return;
   }
 
   if (!resolveVmSize(flags, agentName, chalk)) {
@@ -589,4 +661,141 @@ async function launchExplicitForm(config, args, chalk) {
 
   const translatedArgs = buildTranslatedArgs(source, flags);
   return runCommand(config, translatedArgs, chalk, { isLaunch: true, maxCostIsDefault: flags.maxCostIsDefault === true, cmdArgv });
+}
+
+/**
+ * `badgr launch "<task>"` — the bare-task Launch lane (spec §27-36).
+ *
+ * Deliberately built entirely on top of the existing agent-job execution
+ * engine (`POST /v1/jobs` via `runJob`/`job.js`) rather than a new
+ * execution/scheduler/provider stack — per spec §38 ("do not build a new
+ * execution engine ... Launch must be built on top of what Run/Serve
+ * already provide"). What Launch adds on top of that existing engine is
+ * exactly the three things it didn't already do:
+ *
+ *   1. Repo resolution (explicit --repo → current local git repo →
+ *      previously remembered launch repo), via repoResolve.js.
+ *   2. Acceptance/"done" command inference from real repo evidence
+ *      (package.json/pytest config/Makefile/CI), via repoEvidence.js — the
+ *      existing engine already refuses to trust the agent's own "Done."
+ *      text (`determine_agent_verification` in jobs_routes.py), but only
+ *      when a `check` command is supplied; this makes that the default
+ *      instead of an opt-in nothing calls unless a user remembers to.
+ *   3. `✓ Verified` / `NOT VERIFIED` result reporting, and remembering a
+ *      resolved local repo for the next bare-task launch.
+ */
+// Flags for the bare-task Launch lane (launchTaskCommand) can appear
+// anywhere in the argv, unlike the agent-workload shorthand above —
+// matching `job.js`'s own `parseJobArgs` convention, since a freeform task
+// has no natural "flags must come first" boundary a user would expect.
+const _TASK_VALUE_FLAGS = {
+  '--repo': 'repo', '--repository': 'repo', '--agent': 'agent',
+  '--check': 'evalCommand', '--eval': 'evalCommand', '--eval-command': 'evalCommand',
+  '--provider': 'provider', '--model': 'model',
+  '--max-cost': 'maxCost', '--max-runtime': 'maxRuntime',
+};
+const _TASK_BOOL_FLAGS = { '--dry-run': 'dryRun', '--detach': 'detach' };
+
+function _parseTaskArgs(rawArgs) {
+  const flags = {};
+  const taskTokens = [];
+  let i = 0;
+  while (i < rawArgs.length) {
+    const tok = rawArgs[i];
+    if (tok in _TASK_BOOL_FLAGS) { flags[_TASK_BOOL_FLAGS[tok]] = true; i += 1; continue; }
+    if (tok in _TASK_VALUE_FLAGS) { flags[_TASK_VALUE_FLAGS[tok]] = rawArgs[i + 1]; i += 2; continue; }
+    taskTokens.push(tok);
+    i += 1;
+  }
+  return { flags, task: taskTokens.join(' ').trim() };
+}
+
+async function launchTaskCommand(config, args, chalk) {
+  const { flags, task } = _parseTaskArgs(args);
+
+  if (!task) {
+    console.error(chalk.red('\nUsage:'));
+    console.error(chalk.dim('  badgr launch "Fix the checkout bug"'));
+    console.error(chalk.dim('  badgr launch "Fix the checkout bug" --repo https://github.com/org/repo'));
+    console.error(chalk.dim('  badgr launch "Fix the checkout bug" --check "npm test"\n'));
+    process.exitCode = 1;
+    return;
+  }
+
+  const repoInfo = resolveLaunchRepo({ explicitRepo: flags.repo, cwd: process.cwd() });
+  if (!repoInfo.path) {
+    console.error(chalk.red('\n  ✗ Could not resolve a repo to launch against.\n'));
+    console.error(chalk.dim('  Run this from inside a git repo, or pass --repo <path-or-url>.\n'));
+    process.exitCode = 1;
+    return;
+  }
+  console.log(chalk.dim(`\n  Repo: ${repoInfo.path} (${repoInfo.source})`));
+
+  let checkCommand = flags.evalCommand;
+  let inferredFrom = null;
+  if (!checkCommand && !repoInfo.isRemote) {
+    const inferred = inferAcceptanceCommand(repoInfo.path);
+    if (inferred) {
+      checkCommand = inferred.command;
+      inferredFrom = inferred.source;
+    }
+  }
+
+  if (!checkCommand) {
+    console.error(chalk.red('\n  ✗ Could not infer an acceptance/test command from this repo.\n'));
+    console.error(chalk.dim('  Checked package.json, pytest config, Makefile, and .github/workflows/*.yml.'));
+    console.error(chalk.dim('  Pass one explicitly: badgr launch "<task>" --check "<command>"\n'));
+    console.error(chalk.dim('  Launch never accepts the agent\'s own "done" claim as success.'));
+    console.error(chalk.dim('  a real, objective acceptance command is required, not optional.\n'));
+    process.exitCode = 1;
+    return;
+  }
+  if (inferredFrom) {
+    console.log(chalk.dim(`  Check: ${checkCommand}  (inferred from ${inferredFrom})`));
+  } else {
+    console.log(chalk.dim(`  Check: ${checkCommand}`));
+  }
+
+  const agentName = flags.agent || 'cline';
+  const result = await runJob(config, {
+    agent:       agentName,
+    instruction: task,
+    check:       checkCommand,
+    repository:  repoInfo.path,
+    provider:    flags.provider,
+    model:       flags.model,
+    maxCost:     flags.maxCost,
+    maxRuntime:  flags.maxRuntime,
+    dryRun:      flags.dryRun,
+    detach:      flags.detach,
+  }, chalk);
+
+  if (flags.dryRun || flags.detach) return result;
+
+  // Result reporting (spec §34): `✓ Verified` only for a real,
+  // objectively-checked success; `NOT VERIFIED` for everything else,
+  // including a still-running timeout — never inferred from the agent's
+  // own "done" text, and never from a bare non-zero-exit-code guess.
+  if (result?.status === 'completed' && result?.output?.verification_status === 'verified') {
+    console.log(chalk.green('  ✓ Verified'));
+    const evidence = result.output;
+    if (evidence?.commit_created) console.log(chalk.dim(`  Commit: ${evidence.commit_created}`));
+    if (evidence?.pr_created) console.log(chalk.dim(`  PR: ${evidence.pr_created}`));
+    else if (evidence?.has_changes) console.log(chalk.dim('  Verified branch/diff available (no PR authorization configured: see `badgr connect github`).'));
+    console.log('');
+    // Only remember a repo that actually reached a verified result, and
+    // only a local path — never persist a one-off explicit remote URL as
+    // the new silent default for the next unrelated bare-task launch.
+    if (repoInfo.source !== 'remembered' && !repoInfo.isRemote) {
+      rememberLaunchRepo(repoInfo.path);
+    }
+  } else {
+    console.log(chalk.yellow('  NOT VERIFIED'));
+    if (result?.error?.message) console.log(chalk.dim(`  ${result.error.message}`));
+    if (result?.status === 'timed_out') console.log(chalk.dim('  Still running: check `badgr status` for the final result.'));
+    console.log('');
+    process.exitCode = process.exitCode ?? 1;
+  }
+
+  return result;
 }

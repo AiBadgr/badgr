@@ -18,7 +18,7 @@ const MAX_CONFIG_B = 512 * 1024; // 512 KB config limit
 
 // Training images keyed by framework name.
 const TRAINING_IMAGES = {
-  axolotl: 'winglian/axolotl:main-latest',
+  axolotl: 'winglian/axolotl:main-latest@sha256:60a076aecc9085d712b4511239b2fd4f3b58575c71880d83384ec7cec1e4d5c7',
   unsloth: 'unslothai/unsloth:latest',
   trl:     'huggingface/trl-source:latest',
   generic: 'nvidia/cuda:12.1.0-cudnn8-devel-ubuntu22.04',

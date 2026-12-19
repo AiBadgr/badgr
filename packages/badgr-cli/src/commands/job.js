@@ -151,7 +151,12 @@ export async function runJob(config, opts, chalk) {
   console.log(chalk.bold(`  Job: ${instructionText}`));
   console.log(chalk.dim(`  Agent: ${agentName}${provider ? ` via ${provider}` : ''}${model ? ` / ${model}` : ''}`));
   console.log(chalk.dim(`  Check: ${check}`));
-  console.log(chalk.dim(`  Max:   $${maxCostUsd.toFixed(2)} / ${Math.round(maxRuntimeSeconds / 60)} min`));
+  // --max-runtime is in SECONDS on the Jobs path (unlike `badgr run`, where it is minutes); say so, because a
+  // value typed in minutes (e.g. 15) otherwise silently becomes a 15-second limit.
+  console.log(chalk.dim(`  Max:   $${maxCostUsd.toFixed(2)} / ${maxRuntimeSeconds}s (${Math.round(maxRuntimeSeconds / 60)} min)`));
+  if (opts.maxRuntime != null && maxRuntimeSeconds < 60) {
+    console.log(chalk.yellow(`  ⚠ --max-runtime is in seconds here (not minutes): ${maxRuntimeSeconds} means ${maxRuntimeSeconds} seconds. For ${maxRuntimeSeconds} minutes use ${maxRuntimeSeconds * 60}.`));
+  }
   console.log('');
 
   if (opts.dryRun) {
@@ -221,7 +226,12 @@ export async function runJob(config, opts, chalk) {
     if (Date.now() - startMs > maxWaitMs) {
       console.error(chalk.yellow(`\n  ⚠ Timed out waiting. Job ${jobId} is still running.\n`));
       console.log(chalk.dim(`  Check: badgr status (or GET /v1/jobs/${jobId})\n`));
-      break;
+      // Timeout is never success (or verified) — see the locked "timeout
+      // never means success" invariant already enforced server-side
+      // (byo_preflight/run_serve_routes). Callers that care about a
+      // verified/not-verified outcome (badgr launch) must treat this as
+      // unresolved, not failed and not verified.
+      return { job_id: jobId, status: 'timed_out' };
     }
     let latest;
     try {
@@ -251,7 +261,7 @@ export async function runJob(config, opts, chalk) {
         console.log(chalk.dim(`  Cost: $${latest.charged_usd.toFixed(4)}`));
       }
       console.log('');
-      break;
+      return latest;
     }
   }
 }

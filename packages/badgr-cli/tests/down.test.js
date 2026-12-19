@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { downCommand } from '../src/commands/down.js';
 
 vi.mock('../src/api.js', () => ({
+  callApi:                  vi.fn(),
   terminateDeployment:      vi.fn(),
   listDeployments:          vi.fn(),
 }));
@@ -201,3 +202,26 @@ describe('exit code truthfulness', () => {
 // `downCommand --admin` coverage lives in downAdmin.test.js (imports
 // ../src/admin.js, kept out of the public export — see
 // docs/OPEN_SOURCE_SPLIT.md).
+
+
+describe('badgr down <job id>', () => {
+  beforeEach(() => { vi.clearAllMocks(); process.exitCode = 0; });
+
+  it('cancels an agent job through the Jobs API and does not touch the deployment route', async () => {
+    api.callApi.mockResolvedValue({ job_id: 'job_abc', status: 'canceled' });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await downCommand(config, ['job_abc'], chalk);
+    expect(api.callApi).toHaveBeenCalledWith('/jobs/job_abc/cancel', expect.objectContaining({ method: 'POST' }));
+    expect(api.terminateDeployment).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().join(' ')).toContain('Cancelled');
+    log.mockRestore();
+  });
+
+  it('reports a failed cancel and sets a failing exit code', async () => {
+    api.callApi.mockRejectedValue(new Error('POST /jobs/job_x/cancel → HTTP 404: Job not found'));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await downCommand(config, ['job_x'], chalk);
+    expect(process.exitCode).toBe(1);
+    err.mockRestore();
+  });
+});

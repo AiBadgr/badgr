@@ -13,7 +13,7 @@ import { monitorBatchJob, fmtRuntime } from '../batch.js';
 import { parseEnvFlag } from '../envFlag.js';
 import { printCapacityPreview, formatTierLabel } from '../progress.js';
 
-const WHISPER_IMAGE        = 'fedirz/faster-whisper-server:latest-cuda';
+const WHISPER_IMAGE        = 'fedirz/faster-whisper-server:latest-cuda@sha256:0b64050ad0b9244745746b652473ee42a8d5454d501877a252c3e65f631ffc99';
 const DEFAULT_WHISPER_MODEL = 'large-v3';
 const DEFAULT_MAX_RUNTIME_MIN = 30;
 const MAX_INLINE_B = 50 * 1024 * 1024; // 50 MB inline limit

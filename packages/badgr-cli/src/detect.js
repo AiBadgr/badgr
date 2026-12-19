@@ -68,7 +68,7 @@ function walk(dir, files = [], depth = 0) {
 
 // ── Signal catalogs (generic — ordered by how strongly they imply an entry point) ──
 
-const ENTRYPOINT_CANDIDATES = [
+export const ENTRYPOINT_CANDIDATES = [
   'main.py', 'app.py', 'server.py', 'run.py', 'predict.py', 'inference.py',
   'handler.py', 'rp_handler.py', 'worker.py', 'train.py', 'finetune.py',
   'generate.py', 'transcribe.py', 'index.js', 'server.js', 'main.js',
@@ -195,7 +195,7 @@ function pickEntrypoint(rootDir, allFiles) {
   return null;
 }
 
-function classifyWorkload({ entrypointText, hasWorkflowJson, hasDockerfile, hasTrainSignal, hasServeSignal, hasHandlerSignal, ports }) {
+export function classifyWorkload({ entrypointText, hasWorkflowJson, hasDockerfile, hasTrainSignal, hasServeSignal, hasHandlerSignal, ports }) {
   const signals = [];
   let type = 'custom';
   let score = 0;

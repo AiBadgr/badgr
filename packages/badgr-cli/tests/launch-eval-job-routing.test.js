@@ -105,6 +105,85 @@ describe('badgr launch --eval-command → agent Job routing', () => {
     expect(callApi).not.toHaveBeenCalled();
   });
 
+  it('accepts --check as an alias for --eval-command and forwards --repo as the job repository', async () => {
+    callApi
+      .mockResolvedValueOnce({ job_id: 'job_repo', status: 'queued' })
+      .mockResolvedValueOnce({ job_id: 'job_repo', status: 'completed', output: { exit_code: 0 } });
+
+    await launchCommand(config, [
+      'claude', '--check', 'npm test', '--repo', 'https://github.com/org/repo',
+      'Fix the checkout bug',
+    ], chalk);
+
+    expect(callApi).toHaveBeenCalledWith('/v1/jobs', expect.objectContaining({
+      body: expect.objectContaining({
+        input: expect.objectContaining({
+          repository: 'https://github.com/org/repo',
+          check: 'npm test',
+        }),
+      }),
+    }));
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('rejects --repo without --check/--eval-command instead of silently dropping it', async () => {
+    await launchCommand(config, [
+      'claude', '--repo', 'https://github.com/org/repo', 'Fix the checkout bug',
+    ], chalk);
+
+    expect(process.exitCode).toBe(1);
+    expect(stderr()).toContain('--repo/--repository requires --check');
+    expect(callApi).not.toHaveBeenCalled();
+  });
+
+  // Regression coverage for the docs/compute-api page: it used to show
+  // --check/--repo AFTER the task string, which parseWorkloadShorthandArgs
+  // silently swallows into the task text (flags stop being recognized at
+  // the first non-flag token). Fixed to flags-then-task. These are the
+  // exact two example commands from frontend/app/docs/compute-api/page.tsx,
+  // tokenized the same way a shell would split them, run through the real
+  // launchCommand -- not a paraphrase of the fix.
+  describe('docs/compute-api page examples (flags-before-task ordering)', () => {
+    it('badgr launch cline --check "npm test" "Fix the checkout bug"', async () => {
+      callApi
+        .mockResolvedValueOnce({ job_id: 'job_docs1', status: 'queued' })
+        .mockResolvedValueOnce({ job_id: 'job_docs1', status: 'completed', output: { exit_code: 0 } });
+
+      await launchCommand(config, ['cline', '--check', 'npm test', 'Fix the checkout bug'], chalk);
+
+      expect(callApi).toHaveBeenCalledWith('/v1/jobs', expect.objectContaining({
+        body: expect.objectContaining({
+          input: expect.objectContaining({
+            check: 'npm test',
+            instruction: 'Fix the checkout bug',
+          }),
+        }),
+      }));
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it('badgr launch codex --check "pytest tests/" --repo <url> "Refactor auth"', async () => {
+      callApi
+        .mockResolvedValueOnce({ job_id: 'job_docs2', status: 'queued' })
+        .mockResolvedValueOnce({ job_id: 'job_docs2', status: 'completed', output: { exit_code: 0 } });
+
+      await launchCommand(config, [
+        'codex', '--check', 'pytest tests/', '--repo', 'https://github.com/org/repo', 'Refactor auth',
+      ], chalk);
+
+      expect(callApi).toHaveBeenCalledWith('/v1/jobs', expect.objectContaining({
+        body: expect.objectContaining({
+          input: expect.objectContaining({
+            check: 'pytest tests/',
+            repository: 'https://github.com/org/repo',
+            instruction: 'Refactor auth',
+          }),
+        }),
+      }));
+      expect(process.exitCode).toBeUndefined();
+    });
+  });
+
   it('accepts a Jobs API provider', async () => {
     callApi
       .mockResolvedValueOnce({ job_id: 'job_2', status: 'queued' })

@@ -25,7 +25,7 @@ import { runFanOut, DEFAULT_CONCURRENCY } from '../fanout.js';
 import { callApi } from '../api.js';
 import { printCapacityPreview } from '../progress.js';
 
-const DEFAULT_IMAGE = 'python:3.11-slim';
+const DEFAULT_IMAGE = 'python:3.11-slim@sha256:0dd364ba7e10242f07755449e3a3d0e35f9efd987952737b90def6709ab0c5ce';
 const DEFAULT_MAX_RUNTIME_MIN = 60;
 const DEFAULT_MAX_COST = 2;
 

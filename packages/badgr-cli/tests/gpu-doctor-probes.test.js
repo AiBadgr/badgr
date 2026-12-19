@@ -11,11 +11,12 @@ function enoent() {
 }
 
 describe('detectGpus', () => {
-  it('reports unavailable with "nvidia-smi not found" on ENOENT', () => {
+  it('reports unavailable when neither nvidia-smi nor rocm-smi is found', () => {
     const exec = () => { throw enoent(); };
     const result = detectGpus(exec);
     expect(result.available).toBe(false);
-    expect(result.error).toBe('nvidia-smi not found');
+    expect(result.vendor).toBeNull();
+    expect(result.error).toBe('nvidia-smi and rocm-smi not found');
     expect(result.gpus).toEqual([]);
   });
 
@@ -87,9 +88,125 @@ describe('detectGpus', () => {
     };
     const result = detectGpus(exec);
     expect(result.available).toBe(true);
+    expect(result.vendor).toBe('nvidia');
     expect(result.driverVersion).toBe('550.54.15');
     expect(result.gpus).toEqual([]);
     expect(result.processes).toEqual([]);
+  });
+
+  it('falls back to rocm-smi and parses AMD GPUs when nvidia-smi is not installed', () => {
+    const rocmJson = JSON.stringify({
+      card0: {
+        'Card series': 'Radeon Pro W6800X Duo',
+        'VRAM Total Memory (B)': String(32 * 1024 ** 3),
+        'VRAM Total Used Memory (B)': String(4 * 1024 ** 3),
+        'Temperature (Sensor edge) (C)': '52.0',
+        'Average Graphics Package Power (W)': '150.0',
+      },
+      card1: {
+        'Card series': 'Radeon Pro W6800X Duo',
+        'VRAM Total Memory (B)': String(32 * 1024 ** 3),
+        'VRAM Total Used Memory (B)': String(2 * 1024 ** 3),
+        'Temperature (Sensor edge) (C)': '48.0',
+        'Average Graphics Package Power (W)': '140.0',
+      },
+      system: { 'Driver version': '6.1.2' },
+    });
+    const exec = (cmd) => {
+      if (cmd === 'nvidia-smi') throw enoent();
+      if (cmd === 'rocm-smi') return rocmJson;
+      throw new Error(`unexpected command ${cmd}`);
+    };
+    const result = detectGpus(exec);
+    expect(result.available).toBe(true);
+    expect(result.vendor).toBe('amd');
+    expect(result.driverVersion).toBe('6.1.2');
+    expect(result.cudaVersion).toBeNull();
+    expect(result.gpus).toHaveLength(2);
+    expect(result.gpus[0]).toMatchObject({ index: 0, name: 'Radeon Pro W6800X Duo', vramTotalGb: 32 });
+    expect(result.gpus[0].vramFreeGb).toBeCloseTo(28, 0);
+    expect(result.gpus[1].vramFreeGb).toBeCloseTo(30, 0);
+  });
+
+  it('reports unavailable with the raw rocm-smi error when nvidia-smi is missing and rocm-smi fails for another reason', () => {
+    const exec = (cmd) => {
+      if (cmd === 'nvidia-smi') throw enoent();
+      if (cmd === 'rocm-smi') throw new Error('permission denied');
+      throw new Error(`unexpected command ${cmd}`);
+    };
+    const result = detectGpus(exec);
+    expect(result.available).toBe(false);
+    expect(result.vendor).toBe('amd');
+    expect(result.error).toBe('permission denied');
+  });
+
+  it('reports available=true but no GPU detail when rocm-smi is found but --json is unsupported', () => {
+    const exec = (cmd) => {
+      if (cmd === 'nvidia-smi') throw enoent();
+      if (cmd === 'rocm-smi') return 'not json at all';
+      throw new Error(`unexpected command ${cmd}`);
+    };
+    const result = detectGpus(exec);
+    expect(result.available).toBe(true);
+    expect(result.vendor).toBe('amd');
+    expect(result.gpus).toEqual([]);
+  });
+
+  it('parses NVIDIA compute capability as architecture (feeds byo_preflight required_gpu_architecture)', () => {
+    const csv = '0, NVIDIA RTX 4090, 24564, 19022, 5542, 45, 120.5, 8.9';
+    const exec = (cmd, args) => {
+      if (!args || args.length === 0) return 'Driver Version: 550.54.15    CUDA Version: 12.4';
+      if (args[0].includes('query-gpu')) return csv;
+      return '';
+    };
+    const result = detectGpus(exec);
+    expect(result.gpus[0].architecture).toBe('8.9');
+  });
+
+  it('reports architecture=null when nvidia-smi does not support compute_cap (older driver)', () => {
+    // Pre-existing 7-field CSV shape (no compute_cap column) -- older
+    // drivers, or a driver that rejects the field outright.
+    const csv = '0, NVIDIA T4, 16384, 16000, 384, 60, 70';
+    const exec = (cmd, args) => {
+      if (!args || args.length === 0) return 'Driver Version: 470.199.02    CUDA Version: 11.4';
+      if (args[0].includes('query-gpu')) return csv;
+      return '';
+    };
+    const result = detectGpus(exec);
+    expect(result.gpus[0].architecture).toBeNull();
+  });
+
+  it("parses an AMD gfx architecture string (e.g. Faisal's gfx1030) regardless of the rocm-smi key it lands under", () => {
+    const rocmJson = JSON.stringify({
+      card0: {
+        'Card series': 'Radeon Pro W6800X Duo',
+        'VRAM Total Memory (B)': String(32 * 1024 ** 3),
+        'VRAM Total Used Memory (B)': String(4 * 1024 ** 3),
+        'GPU Target Graphics Version': 'gfx1030',
+      },
+      system: { 'Driver version': '6.1.2' },
+    });
+    const exec = (cmd) => {
+      if (cmd === 'nvidia-smi') throw enoent();
+      if (cmd === 'rocm-smi') return rocmJson;
+      throw new Error(`unexpected command ${cmd}`);
+    };
+    const result = detectGpus(exec);
+    expect(result.gpus[0].architecture).toBe('gfx1030');
+  });
+
+  it('reports architecture=null for AMD when rocm-smi carries no gfx-shaped value anywhere', () => {
+    const rocmJson = JSON.stringify({
+      card0: { 'Card series': 'Radeon Pro W6800X Duo', 'VRAM Total Memory (B)': String(32 * 1024 ** 3) },
+      system: { 'Driver version': '6.1.2' },
+    });
+    const exec = (cmd) => {
+      if (cmd === 'nvidia-smi') throw enoent();
+      if (cmd === 'rocm-smi') return rocmJson;
+      throw new Error(`unexpected command ${cmd}`);
+    };
+    const result = detectGpus(exec);
+    expect(result.gpus[0].architecture).toBeNull();
   });
 });
 
@@ -247,7 +364,14 @@ describe('collectEnvironment', () => {
     expect(env.disk).toBe(disk);
   });
 
-  it('falls back to the real probe modules when no deps are given, without throwing', () => {
+  // This is the one test in the file that intentionally does NOT inject a
+  // fake exec/fs — it proves the real default wiring (execFileSync/fs)
+  // works end to end. That means it really does spawn nvidia-smi/rocm-smi/
+  // python3/python on whatever machine runs the suite (detectTorch alone
+  // tries two binaries at up to 15s each — see torchInfo.js) — real process
+  // startup can exceed vitest's 5s default on a slower or first-run
+  // machine, so this test needs real headroom, not a shorter deadline.
+  it('falls back to the real probe modules when no deps are given, without throwing', async () => {
     let env;
     expect(() => {
       env = collectEnvironment();
@@ -255,5 +379,5 @@ describe('collectEnvironment', () => {
     expect(env).toHaveProperty('gpu');
     expect(env).toHaveProperty('torch');
     expect(env).toHaveProperty('disk');
-  });
+  }, 35000);
 });

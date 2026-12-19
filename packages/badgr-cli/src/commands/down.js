@@ -1,6 +1,6 @@
 import { ensureLoggedInReady, withReauthRetry } from '../onboarding.js';
 import { findDeployment, removeDeployment, addReceipt, generateReceiptId } from '../store.js';
-import { terminateDeployment, listDeployments } from '../api.js';
+import { callApi, terminateDeployment, listDeployments } from '../api.js';
 
 function formatRuntime(minutes) {
   if (minutes < 60) return `${minutes}m`;
@@ -66,6 +66,23 @@ export async function downCommand(config, args, chalk) {
     } catch (err) {
       process.stdout.write('\n');
       console.error(chalk.red(`\n  ✗ Could not stop deployment: ${err.message}\n`));
+      process.exitCode = 1;
+    }
+    return;
+  }
+
+  // An agent job id (job_*) stops through the Jobs API, which tears the job's compute down and settles credits.
+  // Deployment ids keep the deployment route below: its response carries the billing summary printed after it.
+  if (/^job_/.test(idOrName)) {
+    process.stdout.write(chalk.dim(`  Cancelling ${idOrName}...`));
+    try {
+      const refreshed = await withReauthRetry(config, chalk, cfg => callApi(`/jobs/${idOrName}/cancel`, { method: 'POST', apiKey: cfg.apiKey, baseUrl: cfg.baseUrl, timeoutMs: 120_000 }));
+      process.stdout.write('\n');
+      const status = refreshed.result?.status;
+      console.log(chalk.green(`\n✓ ${status === 'canceled' ? 'Cancelled' : `Cancel requested (${status || 'ok'})`}\n`));
+    } catch (err) {
+      process.stdout.write('\n');
+      console.error(chalk.red(`\n  ✗ Could not cancel job: ${err.message}\n`));
       process.exitCode = 1;
     }
     return;

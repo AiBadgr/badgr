@@ -5,8 +5,8 @@ branding:
   color: blue
 inputs:
   command:
-    description: Command to execute remotely.
-    required: true
+    description: Command to execute remotely. Required unless recover-image is set.
+    required: false
   max-cost:
     description: Hard maximum job cost in USD.
     required: true
@@ -22,6 +22,15 @@ inputs:
     required: false
   github-token:
     description: GitHub token used to clone private repositories and available to the remote command.
+    required: false
+  recover-image:
+    description: Recovery mode. Docker image to run on other capacity through Badgr's recovery flow (instead of command). The step succeeds only when Badgr reports the check passed.
+    required: false
+  recover-port:
+    description: Port the recovered app listens on (recovery mode).
+    required: false
+  exclude:
+    description: Recovery mode. Capacity to never use, one per line, as provider:<name> or node:<id> (add !untrusted to mark it untrusted).
     required: false
   wait:
     description: Wait for completion and stream logs.

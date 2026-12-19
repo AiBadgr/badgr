@@ -1,0 +1,936 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Badgr Local</title>
+<link rel="icon" type="image/png" href="/logo.png">
+<style>
+  :root { color-scheme: dark; --bg:#07080c; --panel:#0d0f15; --raised:#12151d; --line:#1b1f2a; --line2:#272c3a; --text:#e9ebf1; --mute:#7c8396; --dim:#9aa1b3; --accent:#4c8dff; --accent2:#2f6fe4; --good:#34d399; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: radial-gradient(1200px 500px at 50% -120px, #0f1630 0%, var(--bg) 60%) no-repeat, var(--bg); color: var(--text); font: 15.5px/1.55 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; min-height: 100vh; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 1.75rem; padding: 0.7rem 1.75rem; background: rgba(7,8,12,0.82); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0; font-weight: 700; letter-spacing: -0.02em; display: flex; align-items: center; gap: 0.55rem; }
+  header h1::before { content: ""; width: 22px; height: 22px; border-radius: 6px; background: url(/logo.png) center / contain no-repeat; box-shadow: 0 0 18px rgba(76,141,255,0.45); }
+  nav { display: flex; gap: 0.2rem; }
+  nav button { background: transparent; border: 0; color: var(--mute); padding: 0.42rem 0.95rem; border-radius: 999px; font: inherit; font-weight: 500; cursor: pointer; transition: color .15s, background .15s; }
+  nav button:hover { color: var(--text); }
+  nav button[aria-selected="true"] { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--line2); }
+  #hdr-status { margin-left: auto; display: inline-flex; align-items: center; gap: 0.5rem; font-size: 12.5px; color: var(--dim); }
+  #hdr-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--mute); }
+  #hdr-status.up { color: var(--text); } #hdr-status.up::before { background: var(--good); box-shadow: 0 0 0 3px rgba(52,211,153,0.16); animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(52,211,153,0.04); } }
+  #subnav { max-width: 62rem; margin: 1rem auto 0 !important; padding: 0 1rem !important; gap: 0.35rem; }
+  #subnav button { background: transparent; border: 1px solid transparent; color: var(--mute); border-radius: 999px; padding: 0.3rem 0.8rem; font: inherit; font-size: 13px; cursor: pointer; }
+  #subnav button:hover { color: var(--text); }
+  #subnav button[aria-selected="true"] { background: var(--raised); color: var(--text); border-color: var(--line2); }
+  nav button:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  main { max-width: 62rem; margin: 0 auto; padding: 1.25rem 1rem 5rem; display: grid; gap: 1rem; }
+  section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 1.15rem 1.35rem; }
+  h2 { font-size: 14px; margin: 0 0 0.7rem; color: var(--text); font-weight: 600; letter-spacing: -0.01em; }
+  .muted { color: var(--mute); } .sub { color: var(--dim); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; }
+  .k { font-size: 11.5px; color: var(--mute); } .v { font-size: 15px; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; } th { text-align: left; color: var(--mute); font-weight: 500; font-size: 12px; padding: 0.3rem 0.5rem 0.4rem 0; } td { padding: 0.55rem 0.5rem 0.55rem 0; border-top: 1px solid var(--line); color: var(--text); vertical-align: top; }
+  button.act, a.act { background: var(--accent2); color: #fff; border: 1px solid transparent; border-radius: 999px; padding: 0.34rem 0.9rem; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background .15s, transform .1s; }
+  a.act { display: inline-block; text-decoration: none; }
+  button.act:hover, a.act:hover { background: var(--accent); } button.act:active { transform: scale(0.97); }
+  button.act.danger { background: transparent; border-color: #5b2227; color: #f3999f; } button.act.danger:hover { background: #2a1013; }
+  button.act.quiet { background: transparent; border-color: var(--line2); color: var(--dim); } button.act.quiet:hover { color: var(--text); background: var(--raised); }
+  button { font: inherit; } button:disabled { opacity: 0.4; cursor: not-allowed; }
+  input[type=text], input[type=number], input[type=password], select, textarea { background: var(--raised); color: var(--text); border: 1px solid var(--line2); border-radius: 10px; padding: 0.42rem 0.7rem; font: inherit; transition: border-color .15s; }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+  input[type=checkbox] { accent-color: var(--accent); }
+  .pill { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 0.06rem 0.6rem; border: 1px solid; }
+  .ok { color: #6ee7b7; border-color: #14532d; background: rgba(52,211,153,0.08); } .bad { color: #fca5a5; border-color: #5b2227; background: rgba(239,68,68,0.08); } .warn { color: #fcd34d; border-color: #5c4310; background: rgba(245,158,11,0.08); } .neutral { color: var(--dim); border-color: var(--line2); }
+  .banner { border: 1px solid #5c4310; background: rgba(245,158,11,0.07); color: #fde68a; border-radius: 12px; padding: 0.65rem 0.95rem; }
+  .err { border: 1px solid #5b2227; background: rgba(239,68,68,0.08); color: #fecaca; border-radius: 12px; padding: 0.65rem 0.95rem; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; } pre { background: #090b10; color: #b7f0d2; padding: 0.7rem 0.9rem; border-radius: 12px; overflow-x: auto; margin: 0.4rem 0; white-space: pre-wrap; border: 1px solid var(--line); }
+  a { color: #8db8ff; }
+  .row { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+  /* Playground */
+  .pg { display: grid; gap: 0.9rem; }
+  .pg-bar { display: flex; align-items: center; gap: 0.7rem; }
+  .pg-bar select { font-weight: 600; max-width: 22rem; border-radius: 999px; padding: 0.35rem 0.9rem; }
+  .pg-rt { margin-left: auto; font-size: 12.5px; color: var(--mute); background: var(--raised); border: 1px solid var(--line); border-radius: 999px; padding: 0.15rem 0.7rem; }
+  .hero { text-align: center; padding: 3.2rem 0 1.2rem; }
+  .hero h3 { margin: 0; font-size: 42px; letter-spacing: -0.03em; font-weight: 700; background: linear-gradient(180deg, #fff, #aeb7cf); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p { margin: 0.5rem 0 1.4rem; color: var(--mute); font-size: 16px; }
+  .chips { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.55rem; }
+  .chip { background: var(--panel); border: 1px solid var(--line2); color: var(--dim); border-radius: 999px; padding: 0.45rem 1rem; cursor: pointer; transition: all .15s; }
+  .chip:hover { color: var(--text); border-color: var(--accent); background: var(--raised); }
+  .msg { padding: 0.2rem 0; } .msg.user { display: flex; justify-content: flex-end; }
+  .msg.user .bubble { background: var(--accent2); color: #fff; border-radius: 18px 18px 4px 18px; padding: 0.55rem 1rem; max-width: 80%; white-space: pre-wrap; }
+  .msg.bot .bubble { white-space: pre-wrap; line-height: 1.65; font-size: 15px; }
+  .msg .meta { font-size: 12px; color: var(--mute); margin: 0.45rem 0 0; }
+  .msg .meta b { color: var(--dim); font-weight: 600; }
+  .src { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
+  .src a { font-size: 12px; background: var(--raised); border: 1px solid var(--line2); border-radius: 999px; padding: 0.15rem 0.7rem; text-decoration: none; color: var(--dim); max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .skillbadge { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 12px; color: #9ec1ff; background: rgba(76,141,255,0.1); border: 1px solid rgba(76,141,255,0.28); border-radius: 999px; padding: 0.12rem 0.7rem; margin-top: 0.5rem; }
+  .composer { background: var(--panel); border: 1px solid var(--line2); border-radius: 22px; padding: 0.8rem 0.9rem 0.65rem; box-shadow: 0 10px 40px rgba(0,0,0,0.35); transition: border-color .15s; }
+  .composer:focus-within { border-color: var(--accent); }
+  .composer textarea { width: 100%; background: transparent; border: 0; resize: none; padding: 0.2rem 0.3rem; font-size: 17px; outline: 0; }
+  .composer .tools { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.4rem; }
+  .composer .tools label { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--dim); font-size: 13px; background: var(--raised); border: 1px solid var(--line2); border-radius: 999px; padding: 0.2rem 0.7rem; cursor: pointer; }
+  .composer .tools label:hover { color: var(--text); }
+  .composer .tools .spacer { flex: 1; }
+  .send { width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--accent2); color: #fff; font-size: 17px; font-weight: 700; cursor: pointer; }
+  .send:hover { background: var(--accent); }
+  .newchat { background: transparent; border: 0; color: var(--mute); cursor: pointer; font-size: 13px; }
+  .newchat:hover { color: var(--text); }
+  .pg-status { display: grid; gap: 0.2rem; font-size: 12.5px; } .pg-status p { margin: 0; }
+  .pg-foot { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.4rem 1.4rem; color: var(--mute); font-size: 12.5px; padding-top: 0.4rem; border-top: 1px solid var(--line); }
+  .pg-foot b { color: var(--dim); font-weight: 600; }
+  .dots::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: dots 1.2s steps(4) infinite; }
+  @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+  @media (max-width: 640px) { header { gap: 0.8rem; padding: 0.6rem 0.8rem; flex-wrap: wrap; } .hero h3 { font-size: 26px; } .hero { padding-top: 1.6rem; } #hdr-status { margin-left: 0; } }
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Badgr</h1>
+  <nav role="tablist" aria-label="Views">
+    <button role="tab" id="tab-playground" aria-selected="true" data-view="playground">Playground</button>
+    <button role="tab" id="tab-models" aria-selected="false" data-view="models">Models</button>
+    <button role="tab" id="tab-settings" aria-selected="false" data-view="settings">Settings</button>
+    <button role="tab" id="tab-compute" aria-selected="false" data-view="compute" hidden>Compute</button>
+  </nav>
+  <span id="hdr-status" class="muted" role="status">Checking this computer…</span>
+</header>
+<div id="subnav" class="row" role="tablist" aria-label="Sections" style="max-width:60rem;margin:0.6rem auto 0;padding:0 0.2rem"></div>
+<main id="main" aria-live="polite"></main>
+<script>
+(function () {
+  var main = document.getElementById('main');
+  var view = 'overview', sub = 'summary';
+  var timer = null;
+  var filters = { clientId: '', model: '', status: '' };
+  var byoCache = null, lastTest = '', lastByoOut = '', lastKey = null;
+
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === 'class') el.className = attrs[k];
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), attrs[k]);
+      else if (attrs[k] !== false && attrs[k] != null) el.setAttribute(k, attrs[k]);
+    });
+    (function add(list) {
+      list.forEach(function (c) {
+        if (c == null || c === false) return;
+        if (Array.isArray(c)) return add(c);
+        el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+      });
+    })(Array.prototype.slice.call(arguments, 2));
+    return el;
+  }
+
+  function api(path, opts) {
+    opts = opts || {};
+    var init = { method: opts.method || 'GET', headers: { 'X-Badgr-Local': '1' } };
+    if (opts.body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
+    if (opts.signal) init.signal = opts.signal;
+    return fetch(path, init).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        if (!r.ok) { var e = new Error(data.error && data.error.message || data.error || data.output || ('HTTP ' + r.status)); e.data = data; throw e; }
+        return data;
+      });
+    });
+  }
+
+  var unavailable = 'Unavailable';
+  function gb(bytes) { return bytes == null ? unavailable : (bytes / 1073741824).toFixed(1) + ' GB'; }
+  function mb(v) { return v == null ? unavailable : (v / 1024).toFixed(1) + ' GB'; }
+  function pct(v) { return v == null ? unavailable : v + '%'; }
+  function kv(k, v) { return h('div', null, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v)); }
+  function pill(text, kind) { return h('span', { class: 'pill ' + kind }, text); }
+  function fail(e) { return h('div', { class: 'err', role: 'alert' }, e.message); }
+
+  var FIT = { fits: 'Fits', tight: 'Tight fit', too_large: 'Too large' };
+  function fitText(f) { return FIT[f] || 'Unknown'; }
+  var variants = null;
+
+  // ---- local runtime: four separate facts (installed / downloaded / running / API ready), first-run setup, progress ----
+  var STAGE_LABEL = { runtime_missing: 'Runtime not installed', no_model: 'No model yet', model_stopped: 'Model stopped', loading: 'Starting the model', ready: 'Ready', error: 'Needs attention' };
+  var recs = null, recsBusy = false, installing = false, fast = null;
+  function yesNo(ok, on, off) { return pill(ok ? on : off, ok ? 'ok' : 'neutral'); }
+  function progressBox(dl) {
+    var p = dl.totalBytes ? Math.min(100, Math.round(dl.doneBytes / dl.totalBytes * 100)) : null;
+    return h('div', { id: 'dl-progress', role: 'status' },
+      h('p', { class: 'sub' }, (dl.phase === 'verifying' ? 'Checking ' : 'Downloading ') + dl.name + ': ' + gb(dl.doneBytes) + (dl.totalBytes ? ' of ' + gb(dl.totalBytes) + ' (' + p + '%)' : '')),
+      h('progress', { max: String(dl.totalBytes || 100), value: String(dl.totalBytes ? dl.doneBytes : 0), 'aria-label': 'Download progress', style: 'width:100%' }));
+  }
+  function installButton(rt) {
+    if (!rt.canInstall) return null;
+    return h('button', { class: 'act', id: 'install-runtime', disabled: installing, onclick: function () {
+      installing = true; refresh();
+      api('/api/runtime/install', { method: 'POST' }).catch(function (e) { alert(e.message); }).then(function () { installing = false; refresh(); });
+    } }, installing ? 'Installing…' : 'Install runtime');
+  }
+  function statusCard(o) {
+    var rt = o.runtime, st = rt.setup || {}, kids = [h('h2', null, 'Local AI status'),
+      h('div', { class: 'grid' },
+        kv('Status', STAGE_LABEL[rt.stage] || rt.stage), kv('Runtime', rt.label), kv('Runtime installed', yesNo(rt.installed, 'Yes', 'No')),
+        kv('Model downloaded', yesNo(rt.modelDownloaded, 'Yes', 'No')), kv('Model running', yesNo(rt.modelRunning, 'Yes', 'No')),
+        kv('API ready', yesNo(rt.apiReady, 'Ready', 'Not ready')), kv('Active model', rt.activeModel || 'None'),
+        kv('API address', rt.apiReady ? o.gateway.baseUrl : 'Available once a model is running'), kv('Connected apps', String(o.clients.length)))];
+    var busySetup = AUTO_PHASES.indexOf(st.phase) >= 0;
+    var live = busySetup || !!rt.download;
+    if (live && !fast) fast = setInterval(refresh, 1000); else if (!live && fast) { clearInterval(fast); fast = null; }   // follow a download closely, then go back to the normal pace
+    var say = busySetup ? (st.step || 'Working') + '. This page updates on its own.' : rt.stage === 'runtime_missing' ? rt.label + ' is not installed on this computer. ' + rt.help.install
+      : rt.stage === 'loading' ? 'Starting ' + rt.loadingModel + '. Large models can take a minute.'
+      : rt.stage === 'model_stopped' ? 'A model is downloaded but not running. Start it in Models.'
+      : rt.stage === 'error' ? rt.label + ' reported: ' + rt.error + ' ' + rt.help.recover
+      : rt.stage === 'no_model' ? 'No model yet. Choose one below to download and start.' : null;
+    if (say) kids.push(h('p', { class: 'sub', id: 'stage-text' }, say));
+    if (rt.download) kids.push(progressBox(rt.download));
+    if (rt.failedDownload) kids.push(h('div', { class: 'banner' }, 'The download of ' + rt.failedDownload.name + ' did not finish: ' + rt.failedDownload.error + ' Nothing is lost. Start it again and it continues from where it stopped.'));
+    if (st.phase === 'failed') kids.push(h('div', { class: 'banner' }, 'Setup stopped: ' + st.error + ' ' + rt.help.recover));
+    var btn = busySetup ? null : installButton(rt); if (btn) kids.push(h('div', { class: 'row' }, btn));
+    return h('section', { class: 'card', id: 'runtime-status' }, kids);
+  }
+  // ---- zero-configuration first launch: only plain progress, no technical choices ----
+  var AUTO_PHASES = ['starting', 'detecting', 'selecting', 'installing_runtime', 'downloading', 'loading', 'verifying'];
+  var AUTO_ORDER = { starting: 0, detecting: 0, selecting: 1, installing_runtime: 2, downloading: 3, loading: 4, verifying: 5, ready: 6 };
+  function setupActive(o) { var st = (o.runtime && o.runtime.setup) || {}; return AUTO_PHASES.indexOf(st.phase) >= 0; }
+  function setupCard(o) {
+    var rt = o.runtime, st = rt.setup || {}, at = AUTO_ORDER[st.phase], failed = st.phase === 'failed', dl = rt.download;
+    var pct = dl && dl.totalBytes ? Math.min(100, Math.round(dl.doneBytes / dl.totalBytes * 100)) : null;
+    var hw = st.hardware ? gb(st.hardware.ramBytes) + ' RAM' + (st.hardware.gpu ? ', ' + st.hardware.gpu : '') : null;
+    function line(done, text, detail) { return h('li', { style: 'padding:.15rem 0;color:' + (done ? '#6ee7b7' : 'var(--dim)') }, (done ? '✓ ' : '• ') + text + (detail ? ' (' + detail + ')' : '')); }
+    var kids = [h('h2', null, 'Badgr'), h('p', { class: 'sub' }, failed ? 'Your local AI is not ready yet.' : 'Getting your local AI ready')];
+    if (!failed || st.hardware) kids.push(h('ul', { id: 'setup-steps', style: 'list-style:none;padding:0;margin:.5rem 0' },
+      line(at > 0 || failed, 'Hardware detected', hw),
+      line(at > 2 || (failed && st.model), 'Runtime configured'),
+      line(at > 1 || (failed && st.model), 'Compatible model selected'),
+      line(at > 3 && !dl, st.phase === 'downloading' || dl ? 'Downloading your AI model' : at > 3 ? 'Your AI model is on this computer' : 'Your AI model', pct !== null ? pct + '%' : null)));
+    if (dl && !failed) kids.push(progressBox(dl));
+    else if (!failed && at >= 4) kids.push(h('p', { class: 'sub', role: 'status' }, st.phase === 'verifying' ? 'Checking that your AI answers.' : 'Starting your AI model.'));
+    if (!failed && st.phase === 'downloading') kids.push(h('p', { class: 'sub' }, 'Badgr will start automatically when the download finishes. ' + (st.sizeBytes ? 'This download is about ' + gb(st.sizeBytes) + '; Badgr downloads at most ' + gb(st.allowanceBytes) + ' by itself. ' : '') + 'It continues from where it stopped if the connection drops.'));
+    if (!failed && st.switchedToSmaller) kids.push(h('p', { class: 'sub' }, 'The first choice would not start here, so Badgr is using a smaller model.'));
+    if (failed) {
+      kids.push(h('div', { class: 'banner', role: 'alert' }, st.error || 'Setup stopped.'));
+      kids.push(h('div', { class: 'row', style: 'margin-top:.75rem' },
+        h('button', { class: 'act', id: 'setup-retry', onclick: function () { api('/api/setup/auto', { method: 'POST' }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Try again'),
+        h('button', { class: 'act', id: 'setup-manual', onclick: function () { show('workloads', 'models'); } }, 'Choose a model yourself')));
+    }
+    var live = !failed;
+    if (live && !fast) fast = setInterval(refresh, 1000); else if (!live && fast && !dl) { clearInterval(fast); fast = null; }
+    return h('section', { class: 'card', id: 'setup-card' }, kids);
+  }
+  function onboardingCard(o) {
+    var rt = o.runtime, st = rt.setup || {};
+    if (rt.apiReady || rt.modelDownloaded) return null;
+    if (AUTO_PHASES.indexOf(st.phase) >= 0) {
+      return h('section', { class: 'card', id: 'setup-running' }, h('h2', null, 'Setting up'), h('p', { class: 'sub' }, (st.step || 'Working') + ' (' + st.model + '). Keep this page open; it updates on its own.'));
+    }
+    if (recs === null && !recsBusy) {
+      recsBusy = true;
+      api('/api/model-recommendations').then(function (r) { recs = r; }).catch(function (e) { recs = { models: [], offline: true, error: e.message }; }).then(function () { recsBusy = false; refresh(); });
+    }
+    var m = o.modelMemory, basis = { gpu: 'GPU memory', unified: 'shared memory', ram: 'system memory' };
+    var body = recs === null ? h('p', { class: 'muted' }, 'Looking for models that fit this computer…')
+      : recs.models.length === 0 ? h('div', { class: 'banner' }, recs.offline ? 'Hugging Face could not be reached, so no recommendation can be made now. Connect to the internet and reload, or enter a model in Models.' : 'No listed model fits this computer\'s memory. Enter one yourself in Models.')
+      : h('table', null, h('thead', null, h('tr', null, h('th', null, 'Model'), h('th', null, 'Download'), h('th', null, 'Fits this computer'), h('th', null, 'Automatic tools'), h('th', null, ''))),
+        h('tbody', null, recs.models.map(function (c) {
+          return h('tr', null, h('td', null, c.name + (c.recommended ? ' (recommended)' : '')), h('td', null, gb(c.sizeBytes)), h('td', null, fitText(c.fit)), h('td', null, toolPill(c.toolSupport)),
+            h('td', null, h('button', { class: 'act', onclick: function () {
+              if (!confirm('Download ' + c.name + ' (' + gb(c.sizeBytes) + ') from Hugging Face and start it on this computer?')) return;
+              api('/api/setup', { method: 'POST', body: { model: c.name, approved: true, force: c.fit === 'too_large' } }).then(refresh).catch(function (e) { alert(e.message); });
+            } }, 'Download and start')));
+        })));
+    return h('section', { class: 'card', id: 'first-run' }, h('h2', null, 'Get started'),
+      h('p', { class: 'sub' }, 'Badgr Local checked this computer' + (m && m.bytes ? ' (' + gb(m.bytes) + ' of ' + basis[m.basis] + ')' : '') + ' and lists models that fit it. Nothing is downloaded until you choose one. You do not need an account, Docker or any other app.'), body);
+  }
+  function toolPill(t) {
+    if (!t) return unavailable;
+    var el = pill(t.level === 'verified' ? 'Verified' : t.level === 'not_recommended' ? 'Not recommended' : 'Unverified', t.level === 'verified' ? 'ok' : 'neutral');
+    el.title = t.label + '. ' + t.detail;
+    return el;
+  }
+  function variantsCard(d) {
+    var name = h('input', { type: 'text', 'aria-label': 'Model family', placeholder: d.runtime && d.runtime.id === 'llama.cpp' ? 'Hugging Face model, for example hf.co/owner/repo-GGUF' : 'Model family (llama3.2) or Hugging Face (hf.co/owner/repo)', value: variants ? variants.name : '', style: 'width:22rem' });
+    var basis = { gpu: 'GPU memory', unified: 'shared memory', ram: 'system memory' };
+    var body = [];
+    if (variants && variants.error) body.push(h('div', { class: 'banner' }, variants.error));
+    else if (variants) {
+      body.push(h('p', { class: 'muted' }, variants.memory.bytes ? 'Compared with ' + gb(variants.memory.bytes) + ' of ' + basis[variants.memory.basis] + '. Sizes come from ' + (variants.source === 'huggingface' ? 'Hugging Face' : 'the Ollama library') + '; memory is an estimate.' : 'This computer\'s memory could not be read, so fit is unknown.'));
+      if (variants.alternative) body.push(h('div', { class: 'banner' }, 'The recommended variant is a tight fit or too large for this computer. ' + variants.alternative + ' fits.'));
+      if (variants.unsupported && variants.unsupported.length) body.push(h('p', { class: 'muted' }, 'Not offered: ' + variants.unsupported.map(function (u) { return u.file + ' (' + u.reason + ')'; }).join('; ')));
+      body.push(h('table', null, h('thead', null, h('tr', null, h('th', null, 'Variant'), h('th', null, 'Download'), h('th', null, 'Memory (estimate)'), h('th', null, 'Quantisation'), h('th', null, 'Fits this computer'), h('th', null, 'Automatic tools'), h('th', null, ''))),
+        h('tbody', null, variants.variants.map(function (v) {
+          return h('tr', null, h('td', null, v.name + (v.name === variants.recommended ? ' (recommended)' : '')), h('td', null, v.sizeBytes == null ? unavailable : gb(v.sizeBytes)), h('td', null, v.estimatedMemoryBytes == null ? unavailable : '~' + gb(v.estimatedMemoryBytes)), h('td', null, v.quantization || unavailable), h('td', null, fitText(v.fit)), h('td', null, toolPill(v.toolSupport)),
+            h('td', null, v.installed ? pill('Installed', 'ok') : h('button', { class: 'act', onclick: function () {
+              if (v.fit === 'too_large' && !confirm(v.name + ' needs more memory than this computer has. Download it anyway?')) return;
+              var large = variants.largeDownloadBytes && (v.sizeBytes == null || v.sizeBytes >= variants.largeDownloadBytes);
+              if (large && !confirm('Download ' + v.name + (v.sizeBytes == null ? ' (size unknown)' : ' (' + gb(v.sizeBytes) + ')') + ' from Hugging Face through ' + d.runtime.label + '?')) return;
+              this.textContent = 'Downloading…'; this.disabled = true; // progress appears in Local AI status
+              api('/api/models/pull', { method: 'POST', body: { name: v.name, force: v.fit === 'too_large', approved: large === true } }).then(refresh).catch(function (e) { alert(e.message); refresh(); });
+            } }, 'Download')));
+        }))));
+    }
+    return h('section', { class: 'card' }, h('h2', null, 'Choose a model variant'),
+      h('p', { class: 'sub' }, (d.runtime.id === 'llama.cpp' ? 'Look up a Hugging Face model and see which variants fit this computer. Models need a GGUF file and are written hf.co/owner/repo. Downloads go straight from Hugging Face and run on llama.cpp.' : 'Look up the variants Ollama or Hugging Face offers for a model and see which fit this computer. Hugging Face models need a GGUF file and are written hf.co/owner/repo. Downloads use Ollama.')),
+      h('div', { class: 'row', style: 'margin:0.5rem 0' }, name, h('button', { class: 'act quiet', onclick: function () {
+        var n = name.value.trim(); if (!n) return;
+        if (d.runtime.id === 'llama.cpp' && !/^(hf\.co\/|https?:\/\/(www\.)?huggingface\.co\/)/i.test(n) && n.indexOf('/') < 0) { variants = { name: n, error: 'llama.cpp runs Hugging Face GGUF models. Enter one such as hf.co/owner/repo-GGUF.' }; refresh(); return; }
+        api('/api/model-variants?name=' + encodeURIComponent(n)).then(function (r) { variants = r; refresh(); }).catch(function (e) { variants = { name: n, error: e.message }; refresh(); });
+      } }, 'Show variants')), body);
+  }
+
+  function renderOverview(d) {
+    var m = d.machine, o = d.ollama, rtn = d.runtime, nodes = [];
+    nodes.push(statusCard(d)); nodes.push(compatCard(d)); var first = onboardingCard(d); if (first) nodes.push(first);
+    var gpu = m.gpus[0];
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Machine'),
+      h('div', { class: 'grid' },
+        kv('Device', m.hostname), kv('Operating system', m.platform + ' ' + m.release + ' (' + m.arch + ')'),
+        kv('CPU', (m.cpu.model || unavailable) + (m.cpu.cores ? ' · ' + m.cpu.cores + ' cores' : '')),
+        kv('Memory', gb(m.memory.totalBytes) + ' total · ' + (m.memory.availableBytes == null ? unavailable : gb(m.memory.availableBytes)) + ' available'),
+        kv('GPU', gpu ? gpu.name : (m.accelerator === 'apple-silicon' ? 'Apple silicon (shared memory)' : 'None detected')),
+        gpu ? kv('GPU memory', mb(gpu.memoryTotalMb) + ' total · ' + mb(gpu.memoryUsedMb) + ' used') : null,
+        gpu ? kv('GPU use / temperature', pct(gpu.utilizationPercent) + ' · ' + (gpu.temperatureC == null ? unavailable : gpu.temperatureC + ' °C')) : null,
+        kv(rtn.label, rtn.installed ? (rtn.id === 'ollama' ? 'Running (' + (o.version || 'unknown version') + ')' : 'Installed') : 'Not installed'))));
+
+    var models = [h('h2', null, 'Models')];
+    if (!o.reachable) models.push(h('div', { class: 'banner' }, rtn.id === 'ollama' ? 'Ollama is not reachable at ' + o.baseUrl + '. ' + rtn.help.recover + ' This page updates on its own.' : 'No models can be listed until the runtime is installed. See Local AI status above.'));
+    else if (o.error) models.push(fail({ message: o.error }));
+    else if (!o.installed || o.installed.length === 0) models.push(h('p', { class: 'muted' }, rtn.id === 'ollama' ? 'No models installed in Ollama yet. Run: ollama pull llama3.2' : 'No models downloaded yet. Choose one under Get started, or look one up below.'));
+    else {
+      var loaded = {}; (o.loaded || []).forEach(function (l) { loaded[l.name] = l; });
+      var rows = o.installed.map(function (mo) {
+        var isLoaded = !!loaded[mo.name];
+        return h('tr', null,
+          h('td', null, mo.name), h('td', null, gb(mo.sizeBytes)), h('td', null, mo.estimatedMemoryBytes == null ? unavailable : '~' + gb(mo.estimatedMemoryBytes)),
+          h('td', null, mo.quantization || unavailable), h('td', null, fitText(mo.fit)), h('td', null, toolPill(mo.toolSupport)),
+          h('td', null, o.loaded ? (isLoaded ? pill('Loaded', 'ok') : pill('Not loaded', 'neutral')) : pill('Unknown', 'neutral')),
+          h('td', null, h('div', { class: 'row' },
+            h('button', { class: 'act', onclick: function () { action('/api/models/' + encodeURIComponent(mo.name) + '/load', 'POST'); } }, 'Start'),
+            h('button', { class: 'act quiet', onclick: function () { action('/api/models/' + encodeURIComponent(mo.name) + '/unload', 'POST'); } }, 'Stop'),
+            h('button', { class: 'act quiet', onclick: function () { testModel(mo.name); } }, 'Test'),
+            h('button', { class: 'act danger', onclick: function () { if (confirm('Remove ' + mo.name + ' from ' + rtn.label + '? This deletes the downloaded model.')) action('/api/models/' + encodeURIComponent(mo.name), 'DELETE'); } }, 'Remove'))));
+      });
+      models.push(h('table', null, h('thead', null, h('tr', null, h('th', null, 'Model'), h('th', null, 'Size'), h('th', null, 'Memory (estimate)'), h('th', null, 'Quantisation'), h('th', null, 'Fits this computer'), h('th', null, 'Automatic tools'), h('th', null, 'State'), h('th', null, ''))), h('tbody', null, rows)));
+      models.push(h('div', { id: 'test-out', class: 'sub', style: 'margin-top:0.6rem' }, lastTest));
+    }
+    nodes.push(h('section', { class: 'card' }, models));
+    if (o.reachable) nodes.push(variantsCard(d));
+    var bk = d.backup, bkText;
+    var spentText = bk.spentThisMonthUsd == null ? 'unknown (the spending record cannot be read, so the backup model is not used)' : '$' + bk.spentThisMonthUsd.toFixed(4);
+    if (!bk.enabled) bkText = 'Off. Every request stays on this computer.';
+    else if (bk.ready) bkText = 'Ready: ' + bk.model + ' at ' + bk.provider + '. Spent this month: ' + spentText + ' of your $' + bk.monthlyCapUsd + ' limit, counted from the prices you entered. Used only when the local model fails.';
+    else bkText = 'On but not active. Still needed: ' + bk.missing.join(', ') + '. Set it up in Compute.';
+    var unsure = (bk.uncertain || []).map(function (u) {
+      var amount = h('input', { type: 'number', min: 0, step: '0.0001', 'aria-label': 'Amount the provider charged (US dollars)', style: 'width:8rem' });
+      return h('div', { class: 'row', style: 'margin:0.4rem 0' }, 'A request sent in ' + u.month + ' has no recorded result. Up to $' + u.reservedUsd.toFixed(4) + ' stays counted against the limit until you enter what your provider charged: ', amount,
+        h('button', { class: 'act quiet', disabled: !u.canReconcile, title: u.canReconcile ? '' : 'It may still be running. Available a few minutes after it was sent.', onclick: function () { api('/api/backup/reconcile', { method: 'POST', body: { id: u.id, actualUsd: Number(amount.value) } }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Record charge'));
+    });
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Backup inference'), h('p', { class: 'sub' }, bkText), unsure,
+      h('p', { class: 'muted' }, 'Use Badgr Cloud when your local model cannot handle a request. Optional, and off until you set it up and approve it in Compute.')));
+
+    var g = d.gateway;
+    var copied = h('span', { class: 'muted', role: 'status' }, '');
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Connect any application'),
+      h('p', { class: 'sub' }, 'Any OpenAI-compatible app (OpenClaw, Open WebUI, coding agents, your own software) can use the models on this computer. Applications are launched on their own and connected here: set the app\'s base URL to the endpoint below and its API key to a Badgr Local API key.'),
+      h('div', { class: 'grid' }, kv('API endpoint', h('span', null, h('code', null, g.baseUrl), ' ', h('button', { class: 'act quiet', onclick: function () {
+          var done = function (ok) { copied.textContent = ok ? 'Copied' : 'Copy failed. Select the address and copy it.'; };
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(g.baseUrl).then(function () { done(true); }, function () { done(false); }); else done(false);
+        } }, 'Copy'), ' ', copied)),
+        kv('Badgr Local API key', d.clients.length ? d.clients.length + ' active · keys are shown once when created' : 'None yet')),
+      h('p', { class: 'sub' }, 'Copy-ready settings for any OpenAI-compatible app. Replace the key with one from Settings.'),
+      h('pre', { id: 'connect-config' }, 'OPENAI_BASE_URL=' + g.baseUrl + '\nOPENAI_API_KEY=<your Badgr Local API key>\nmodel=' + (d.runtime.activeModel || '<a model from Models>')),
+      h('button', { class: 'act quiet', onclick: function () {
+        var text = 'OPENAI_BASE_URL=' + g.baseUrl + '\nOPENAI_API_KEY=<your Badgr Local API key>\nmodel=' + (d.runtime.activeModel || '<a model from Models>');
+        var done = function (ok) { copied.textContent = ok ? 'Copied the settings' : 'Copy failed. Select the settings and copy them.'; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); }); else done(false);
+      } }, 'Copy settings'),
+      h('p', { class: 'muted' }, 'Create, copy and revoke keys in Settings. Setup steps for each app are in the ', h('a', { href: 'https://aibadgr.com/docs/local', target: '_blank', rel: 'noopener' }, 'documentation'), '.'),
+      g.remoteAccess ? null : h('p', { class: 'muted' }, 'Only for apps that run in Docker: they reach this computer from outside it, so turn on "Allow other computers" in Settings first (keys are still required) and restart Badgr Local.')));
+
+    var apps = [h('h2', null, 'Applications and agents'),
+      h('p', { class: 'sub' }, 'Apps that call Badgr Local with their own key. Active requests: ' + d.requests.active + '.')];
+    if (d.clients.length === 0) apps.push(h('p', { class: 'muted' }, 'No keys yet. Create one in Settings, then point an app at the endpoint above.'));
+    else apps.push(h('table', null, h('thead', null, h('tr', null, h('th', null, 'Client'), h('th', null, 'Key'), h('th', null, 'Active'), h('th', null, 'Requests'))),
+      h('tbody', null, d.clients.map(function (c) { return h('tr', null, h('td', null, c.label), h('td', null, h('code', null, c.prefix + '…')), h('td', null, String(c.activeRequests || 0)), h('td', null, String(c.requests))); }))));
+    apps.push(h('p', { class: 'muted' }, 'Counts are per key. Agent runtimes are not detected automatically. Only requests sent through the Badgr Local API appear here.'));
+    nodes.push(h('section', { class: 'card' }, apps));
+
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Become a compute provider'),
+      h('p', { class: 'sub' }, 'Connect compatible hardware and earn with Badgr.'),
+      h('a', { class: 'act', href: 'https://aibadgr.com/supply', target: '_blank', rel: 'noopener' }, 'Sign up')));
+    nodes.push(h('p', { class: 'muted' }, h('a', { href: 'https://aibadgr.com', target: '_blank', rel: 'noopener' }, 'Badgr Cloud'), ' · ', h('a', { href: 'https://aibadgr.com/docs/local', target: '_blank', rel: 'noopener' }, 'Documentation')));
+    return nodes;
+  }
+
+  function fillByo(box, b) {
+    var ph = box.querySelector('#byo-body'); if (ph) box.removeChild(ph);
+    box.appendChild(h('div', null, b.checks.map(function (c) { return h('div', { class: 'row' }, pill(c.ok ? 'Ready' : 'Missing', c.ok ? 'ok' : 'bad'), h('strong', null, c.label), h('span', { class: 'sub' }, c.detail)); })));
+    box.appendChild(h('p', { class: 'muted' }, b.registration.reason));
+    var out = h('pre', { id: 'byo-out', hidden: !lastByoOut }, lastByoOut);
+    box.appendChild(h('div', { class: 'row' },
+      h('button', { class: 'act', disabled: !b.eligible, title: b.eligible ? '' : 'This machine does not meet the requirements above.', onclick: function () { byoAct('/api/byo/connect', {}, out); } }, 'Connect'),
+      h('code', null, b.connectCommand)));
+    var idInput = h('input', { type: 'text', 'aria-label': 'Node id to disconnect', placeholder: 'node_...' });
+    box.appendChild(h('div', { class: 'row', style: 'margin-top:0.5rem' }, idInput, h('button', { class: 'act danger', onclick: function () { byoAct('/api/byo/disconnect', { nodeId: idInput.value.trim() }, out); } }, 'Disconnect')));
+    box.appendChild(out);
+  }
+
+  function byoAct(path, body, out) {
+    out.hidden = false; out.textContent = lastByoOut = 'Working…';
+    api(path, { method: 'POST', body: body }).then(function (r) { out.textContent = lastByoOut = r.output || 'Done.'; }).catch(function (e) { out.textContent = lastByoOut = e.message; });
+  }
+
+  function testModel(name) {
+    var out = document.getElementById('test-out'); if (!out) return;
+    out.textContent = lastTest = 'Running a test on ' + name + '…';
+    api('/api/test', { method: 'POST', body: { model: name } }).then(function (r) { out.textContent = lastTest = name + ' replied: ' + r.reply + (r.outputTokens != null ? ' (' + r.outputTokens + ' tokens)' : ''); }).catch(function (e) { out.textContent = lastTest = 'Test failed: ' + e.message; });
+  }
+
+  function action(path, method) { api(path, { method: method }).then(refresh).catch(function (e) { main.insertBefore(fail(e), main.firstChild); }); }
+
+  function ms(v) { return v == null ? unavailable : (v >= 1000 ? (v / 1000).toFixed(1) + ' s' : Math.round(v) + ' ms'); }
+  function compatCard(o) {
+    return h('section', { class: 'card', id: 'model-compat' }, h('h2', null, 'Model compatibility'),
+      (o.ollama.installed || []).length === 0 ? h('p', { class: 'muted' }, 'No model is downloaded yet, so there is nothing to compare with this computer\'s memory.')
+        : h('table', null, h('thead', null, h('tr', null, h('th', null, 'Model'), h('th', null, 'Memory needed (estimate)'), h('th', null, 'This computer'), h('th', null, 'Fits'))),
+          h('tbody', null, o.ollama.installed.map(function (mo) { return h('tr', null, h('td', null, mo.name), h('td', null, mo.estimatedMemoryBytes == null ? unavailable : '~' + gb(mo.estimatedMemoryBytes)), h('td', null, o.modelMemory && o.modelMemory.bytes ? gb(o.modelMemory.bytes) : unavailable), h('td', null, fitText(mo.fit))); }))),
+      h('p', { class: 'muted' }, 'Memory needed is an estimate from the file size. This computer is the memory models can use here (GPU memory, shared memory or system memory).'));
+  }
+  function perfCards(d, o) {
+    var m = o.machine, gpu = m.gpus[0], total = m.memory.totalBytes, avail = m.memory.availableBytes;
+    var ramUsed = total != null && avail != null ? total - avail : null;
+    var noGpu = m.accelerator === 'apple-silicon' ? 'Not reported by macOS' : unavailable;
+    var hw = h('section', { class: 'card' }, h('h2', null, 'Performance: hardware right now'),
+      h('div', { class: 'grid' },
+        kv('GPU use', gpu ? pct(gpu.utilizationPercent) : noGpu),
+        kv('GPU memory (VRAM)', gpu ? (gpu.memoryUsedMb == null ? unavailable : mb(gpu.memoryUsedMb) + ' of ' + mb(gpu.memoryTotalMb)) : (m.accelerator === 'apple-silicon' ? 'Shared with system memory' : unavailable)),
+        kv('GPU temperature', gpu && gpu.temperatureC != null ? gpu.temperatureC + ' °C' : noGpu),
+        kv('GPU power', gpu && gpu.powerW != null ? gpu.powerW + ' W' + (gpu.powerLimitW != null ? ' of ' + gpu.powerLimitW + ' W limit' : '') : noGpu),
+        kv('Memory in use', ramUsed == null ? unavailable : gb(ramUsed) + ' of ' + gb(total) + ' (' + Math.round(ramUsed / total * 100) + '%)'),
+        kv('Models loaded', o.ollama.loaded ? o.ollama.loaded.length : unavailable)),
+      h('p', { class: 'muted' }, 'Read from this computer when the page loads and every few seconds. A reading this computer does not provide shows as Unavailable. Nothing is estimated.'));
+    var rows = d.performance || [];
+    var loaded = {}; ((o.ollama.loaded) || []).forEach(function (l) { loaded[l.name] = l; });
+    var table = rows.length === 0 ? h('p', { class: 'muted' }, 'No finished requests yet. Send one through Badgr Local to see its speed here. Streamed requests show decode speed and time to first token.')
+      : h('table', null, h('thead', null, h('tr', null, ['Model', 'Quantisation', 'Memory (estimate)', 'Context', 'Load time', 'Decode tokens/s', 'First token', 'Latency', 'Requests'].map(function (t) { return h('th', null, t); }))),
+        h('tbody', null, rows.map(function (r) {
+          var l = loaded[r.model] || {};
+          return h('tr', null, h('td', null, r.model), h('td', null, r.quantization || unavailable), h('td', null, r.memoryBytes == null ? unavailable : '~' + gb(r.memoryBytes)),
+            h('td', null, l.contextLength ? l.contextLength.toLocaleString() + ' tokens' : unavailable), h('td', null, ms(l.loadMs)),
+            h('td', null, r.medianDecodeTokensPerSecond == null ? unavailable : r.medianDecodeTokensPerSecond), h('td', null, ms(r.medianTtftMs)), h('td', null, ms(r.medianLatencyMs)), h('td', null, r.requests + (r.streamedRequests ? ' (' + r.streamedRequests + ' streamed)' : '')));
+        })));
+    var speed = h('section', { class: 'card' }, h('h2', null, 'Performance: speed by model'), table,
+      h('p', { class: 'muted' }, 'Medians of your own requests that this computer answered. Decode speed and time to first token are measured on streamed replies only, so they show as Unavailable when none of your requests streamed. Context and load time show for a loaded model when the runtime reports them.'));
+    return [hw, speed];
+  }
+
+  function renderRequests(d, o) {
+    var s = d.summary, nodes = [];
+    if (!d.logging) nodes.push(h('div', { class: 'banner' }, 'Request logging is turned off in Settings. New requests are not being recorded.'));
+    if (o) perfCards(d, o).forEach(function (n) { nodes.push(n); });
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Usage through Badgr Local'),
+      h('div', { class: 'grid' }, kv('Requests', s.total), kv('Active', s.active), kv('Succeeded', s.ok), kv('Errors', s.errors), kv('Input tokens', s.inputTokens), kv('Output tokens', s.outputTokens)),
+      h('p', { class: 'muted' }, 'Only requests sent through the Badgr Local API are counted. Requests sent straight to the runtime are not visible here. Prompts and replies are never stored.')));
+    function sel(key, label, opts) {
+      var el = h('select', { 'aria-label': label, onchange: function () { filters[key] = el.value; refresh(); } }, h('option', { value: '' }, 'All ' + label));
+      opts.forEach(function (o) { var v = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o; var op = h('option', { value: v }, t); if (filters[key] === v) op.selected = true; el.appendChild(op); });
+      return el;
+    }
+    // Clients are told apart by id; two keys with the same name get a short id suffix so they stay separate.
+    var names = {}; d.entries.forEach(function (e) { if (e.clientId && e.client) names[e.clientId] = e.client; });
+    var ids = Object.keys(s.byClientId || {}); var seen = {}; ids.forEach(function (i) { var n = names[i] || i; seen[n] = (seen[n] || 0) + 1; });
+    var clientOpts = ids.map(function (i) { var n = names[i] || i; return [i, seen[n] > 1 ? n + ' (' + i.slice(-4) + ')' : n]; });
+    nodes.push(h('section', { class: 'card' }, h('div', { class: 'row' }, sel('clientId', 'clients', clientOpts), sel('model', 'models', Object.keys(s.byModel)), sel('status', 'statuses', ['active', 'ok', 'error']))));
+    var table;
+    if (d.entries.length === 0) table = h('p', { class: 'muted' }, 'No requests yet. Send one with a Badgr Local key to see it here.');
+    else table = h('table', null, h('thead', null, h('tr', null, ['Time', 'Client', 'Model', 'Status', 'Latency', 'In', 'Out', 'First token', 'Decode tokens/s', 'Tokens/s overall (approx.)', 'Error', 'Route', 'Backup cost'].map(function (t) { return h('th', null, t); }))),
+      h('tbody', null, d.entries.map(function (e) {
+        return h('tr', null, h('td', null, new Date(e.timestamp).toLocaleTimeString()), h('td', null, e.client ? e.client + (e.clientId && seen[e.client] > 1 ? ' (' + e.clientId.slice(-4) + ')' : '') : unavailable), h('td', null, e.model || unavailable),
+          h('td', null, pill(e.status === 'ok' ? 'OK' : e.status === 'active' ? 'Active' : 'Error', e.status === 'ok' ? 'ok' : e.status === 'active' ? 'warn' : 'bad')),
+          h('td', null, e.latencyMs == null ? unavailable : e.latencyMs + ' ms'), h('td', null, e.inputTokens == null ? unavailable : e.inputTokens), h('td', null, e.outputTokens == null ? unavailable : e.outputTokens),
+          h('td', null, e.ttftMs == null ? unavailable : e.ttftMs + ' ms'), h('td', null, e.decodeTokensPerSecond == null ? unavailable : e.decodeTokensPerSecond),
+          h('td', null, e.tokensPerSecond == null ? unavailable : e.tokensPerSecond), h('td', null, e.errorCategory ? e.errorCategory.replace(/_/g, ' ') : ''), h('td', null, e.route === 'backup' ? 'Backup model' : 'This computer'), h('td', null, e.costUsd == null ? '' : '$' + e.costUsd.toFixed(4)));
+      })));
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Recent requests'), table));
+    return nodes;
+  }
+
+  function renderSettings(d) {
+    var nodes = [], s = d.settings;
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Local API'),
+      h('p', { class: 'sub' }, (d.overview.runtime.id === 'ollama' ? 'Ollama was found at ' + d.overview.ollama.baseUrl + '. ' : d.overview.runtime.label + ' runs the model on this computer. ') + 'Badgr Local listens only on this computer unless you turn on remote access below. Every request needs a key.'),
+      h('pre', null, 'base_url = ' + d.overview.gateway.baseUrl + '\napi_key  = <a Badgr Local API key created below>')));
+    var rtS = d.overview.runtime;
+    nodes.push(h('section', { class: 'card', id: 'runtime-settings' }, h('h2', null, 'Runtime'),
+      h('div', { class: 'grid' }, kv('Runtime', rtS.label), kv('Status', rtS.installed ? 'Installed' : 'Not installed'), kv('Active model', rtS.activeModel || 'None')),
+      h('p', { class: 'sub' }, rtS.id === 'ollama' ? 'Using Ollama as an optional adapter. Badgr Local does not install it. To use the built-in runtime instead, start Badgr Local without --runtime ollama.' : 'Models run on llama.cpp, started by Badgr Local only while a model is running. Ollama and Docker are not needed. To use Ollama as an adapter, start Badgr Local with --runtime ollama.'),
+      h('p', { class: 'muted' }, (rtS.installed ? 'If it stops working: ' + rtS.help.recover : rtS.help.install)), installButton(rtS)));
+    var newKey = h('div', { id: 'new-key' }, lastKey ? [h('div', { class: 'banner' }, 'Copy this key now. It is shown once and cannot be recovered.'), h('pre', null, lastKey)] : null); var label = h('input', { type: 'text', 'aria-label': 'Client name', placeholder: 'Name, for example OpenClaw' });
+    var list = d.clients.length === 0 ? h('p', { class: 'muted' }, 'No keys yet.') : h('table', null, h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', null, 'Key'), h('th', null, 'Created'), h('th', null, ''))),
+      h('tbody', null, d.clients.map(function (c) { return h('tr', null, h('td', null, c.label), h('td', null, h('code', null, c.prefix + '…')), h('td', null, new Date(c.createdAt).toLocaleDateString()), h('td', null, h('button', { class: 'act danger', onclick: function () { if (confirm('Revoke the key for ' + c.label + '? Apps using it stop working.')) action('/api/clients/' + c.id, 'DELETE'); } }, 'Revoke'))); })));
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Badgr Local API keys'), h('div', { class: 'row' }, label, h('button', { class: 'act', onclick: function () {
+      api('/api/clients', { method: 'POST', body: { label: label.value } }).then(function (r) { lastKey = r.key; refresh(); }).catch(function (e) { newKey.replaceChildren(fail(e)); });
+    } }, 'Create key')), newKey, list));
+    function toggle(id, text, key, note) {
+      var cb = h('input', { type: 'checkbox', id: id }); cb.checked = !!s[key];
+      cb.addEventListener('change', function () { var b = {}; b[key] = cb.checked; api('/api/settings', { method: 'PUT', body: b }).then(function (r) { if (r.restartRequired) alert('Restart Badgr Local for this change to take effect.'); refresh(); }).catch(function (e) { cb.checked = !cb.checked; alert(e.message); }); });
+      return h('div', null, h('label', { for: id }, cb, ' ', text), note ? h('div', { class: 'muted' }, note) : null);
+    }
+    var max = h('input', { type: 'number', min: 10, max: 10000, value: s.maxLogEntries, 'aria-label': 'Entries to keep' });
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Logging and access'),
+      toggle('log', 'Record request metadata (never prompts or replies)', 'logRequests'),
+      h('div', { class: 'row', style: 'margin:0.5rem 0' }, 'Keep the latest ', max, ' requests ', h('button', { class: 'act quiet', onclick: function () { api('/api/settings', { method: 'PUT', body: { maxLogEntries: Number(max.value) } }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Save')),
+      toggle('remote', 'Allow other computers to use the Local API (keys still required)', 'remoteAccess', 'Off by default. Takes effect after a restart. The settings pages always stay on this computer.')));
+    var fb = s.fallback, bk = s.backup;
+    function save(body) { return api('/api/settings', { method: 'PUT', body: body }).then(refresh).catch(function (e) { alert(e.message); }); }
+    function field(label, value, type) { var i = h('input', { type: type || 'text', 'aria-label': label, value: value == null ? '' : value, style: 'width:14rem' }); return [h('label', null, label, ' '), i]; }
+    var fe = fb.enabled, bUrl = field('Provider address', fb.baseUrl), bModel = field('Model', fb.model), bIn = field('Input price, USD per million tokens', fb.inputUsdPerMTok, 'number'), bOut = field('Output price, USD per million tokens', fb.outputUsdPerMTok, 'number'), bCap = field('Monthly limit, USD', fb.monthlyCapUsd, 'number'), bMax = field('Most tokens per reply', fb.maxOutputTokens, 'number'), bKey = field('API key', '', 'password');
+    var cb = h('input', { type: 'checkbox', id: 'fb-on' }); cb.checked = fe;
+    function numOrNull(el) { return el.value === '' ? null : Number(el.value); }
+    var cloudOn = fb.baseUrl === 'https://aibadgr.com/v1';
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Backup inference with Badgr Cloud'),
+      h('p', { class: 'sub' }, 'Optional and off by default. When your local model fails, Badgr Local can send that one request to Badgr Cloud, billed to your Badgr account through the existing AI API. Nothing is sent until you fill in your Badgr API key, approve sending, and turn it on, and requests stop at your monthly limit.'),
+      h('div', { class: 'row', style: 'margin:0.5rem 0' }, cloudOn ? pill('Badgr Cloud selected', 'ok') : pill('Not selected', 'neutral'), h('button', { class: 'act quiet', onclick: function () {
+        if (!confirm('Fill in the Badgr Cloud settings? Nothing is sent and nothing is turned on. You still add your Badgr API key, approve sending and turn it on.')) return;
+        save({ fallback: { enabled: false, baseUrl: 'https://aibadgr.com/v1', model: 'premium', inputUsdPerMTok: 0.65, outputUsdPerMTok: 1.2, monthlyCapUsd: fb.monthlyCapUsd == null ? 1 : fb.monthlyCapUsd, maxOutputTokens: fb.maxOutputTokens || 1024 } });
+      } }, 'Use Badgr Cloud')),
+      h('p', { class: 'muted' }, 'The prices filled in are Badgr list prices and are used to stop spending at your limit. Your Badgr dashboard shows the exact charge. Use your Badgr API key (from your account), not a Badgr Local key.')));
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Backup model (advanced: any OpenAI-compatible provider)'),
+      h('p', { class: 'sub' }, 'Your own provider, used only when your local model fails. The request, including what it contains, is sent to that provider and billed by it. Nothing is sent unless every field below is set, and requests stop at your monthly limit.'),
+      h('div', null, h('label', { for: 'fb-on' }, cb, ' Use the backup model when the local model fails')),
+      h('div', { class: 'row', style: 'margin:0.5rem 0' }, bUrl[0], bUrl[1], bModel[0], bModel[1]),
+      h('div', { class: 'row', style: 'margin:0.5rem 0' }, bIn[0], bIn[1], bOut[0], bOut[1]),
+      h('div', { class: 'row', style: 'margin:0.5rem 0' }, bCap[0], bCap[1], bMax[0], bMax[1], h('button', { class: 'act quiet', onclick: function () {
+        save({ fallback: { enabled: cb.checked, baseUrl: bUrl[1].value.trim(), model: bModel[1].value.trim(), inputUsdPerMTok: numOrNull(bIn[1]), outputUsdPerMTok: numOrNull(bOut[1]), monthlyCapUsd: numOrNull(bCap[1]), maxOutputTokens: Number(bMax[1].value) || 1024 } }); } }, 'Save')),
+      h('div', { class: 'row', style: 'margin:0.5rem 0' }, bKey[0], bKey[1], h('button', { class: 'act quiet', onclick: function () { api('/api/backup-key', { method: 'PUT', body: { key: bKey[1].value } }).then(refresh).catch(function (e) { alert(e.message); }); } }, bk.keySet ? 'Replace key' : 'Save key'),
+        bk.keySet ? h('button', { class: 'act danger', onclick: function () { action('/api/backup-key', 'DELETE'); } }, 'Remove key') : null),
+      h('div', { class: 'row', style: 'margin:0.5rem 0' }, fb.approvedHost ? pill('Approved: ' + fb.approvedHost, 'ok') : pill('Not approved', 'neutral'),
+        h('button', { class: 'act quiet', disabled: !fb.baseUrl, onclick: function () { if (confirm('Allow Badgr Local to send your requests, including their text, to ' + fb.baseUrl + ' when the local model fails? That provider bills you directly.')) action('/api/fallback/approve', 'POST'); } }, fb.approvedHost ? 'Approve again' : 'Approve sending requests here')),
+      h('div', { class: 'muted' }, bk.ready ? 'Ready. Spent this month: ' + (bk.spentThisMonthUsd == null ? 'unknown' : '$' + bk.spentThisMonthUsd.toFixed(4)) + ' of $' + fb.monthlyCapUsd + '.' : 'Not active. Still needed: ' + (bk.missing.length ? bk.missing.join(', ') : 'turn it on above') + '.')));
+    if (d.byo && d.byo.hardwareEligible) {
+      var byoBox = h('section', { class: 'card' }, h('h2', null, 'Connect this GPU to Badgr'), h('p', { class: 'sub' }, 'This computer meets the hardware requirements. Connecting uses the existing badgr node command.'));
+      fillByo(byoBox, d.byo);
+      nodes.push(byoBox);
+    }
+    return nodes;
+  }
+
+  var SKILL_NAMES = { web_search: 'Web search', web_read_page: 'Web page reader', hosted_web_search: 'Hosted web search', hosted_web_read_page: 'Hosted page reader' };
+  var skillTest = { model: '', prompt: 'Search the web for RTX 4090 rental prices.', out: null, busy: false };
+
+  function renderSkills(d) {
+    var s = d.settings, caps = d.caps, o = d.overview, nodes = [];
+    function save(body) { return api('/api/settings', { method: 'PUT', body: body }).then(refresh).catch(function (e) { alert(e.message); }); }
+    function box(label, value, width) { return h('input', { type: 'text', 'aria-label': label, value: value == null ? '' : value, style: 'width:' + (width || '18rem') }); }
+    var autoCb = h('input', { type: 'checkbox', id: 'auto-caps' }); autoCb.checked = !!s.automaticCapabilities;
+    autoCb.addEventListener('change', function () { save({ automaticCapabilities: autoCb.checked }); });
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Skills'),
+      h('p', { class: 'sub' }, 'What your local model can do beyond answering from memory. Everything is off until you turn it on, and a skill gets only the permissions listed. With automatic mode on, any connected app and the Playground can use the skills you turned on, with no extra header. The model decides when a skill is needed, and the answer lists the skills that ran and their sources. With it off, an app uses your skills only when it sends the header x-badgr-capabilities: on. Apps that bring their own tools keep them, and Badgr Local never runs those. A request can opt out with x-badgr-capabilities: off.'),
+      h('div', null, h('label', { for: 'auto-caps' }, autoCb, ' Automatic mode: let the model use my enabled skills when they help'))));
+    var hs = d.hosted || {}, hostedOn = !!(s.hosted && s.hosted.enabled);
+    var hostedCb = h('input', { type: 'checkbox', id: 'hosted-on' }); hostedCb.checked = hostedOn;
+    var hostedUrl = box('Hosted tools address', s.hosted ? s.hosted.url : '', '24rem');
+    hostedCb.addEventListener('change', function () {
+      if (hostedCb.checked && !confirm('Allow Badgr hosted tools? Badgr Local will contact the address below to list the tools available. Nothing from your chats is sent. A tool sends only the values it needs, and only after you turn that tool on.')) { hostedCb.checked = false; return; }
+      var turningOn = hostedCb.checked;
+      api('/api/settings', { method: 'PUT', body: { hosted: { enabled: turningOn, url: hostedUrl.value.trim() } } })
+        .then(function () { return turningOn ? api('/api/hosted/refresh', { method: 'POST' }).catch(function () { /* shown as unreachable below */ }) : null; })
+        .then(function () { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); return refresh(); }).catch(function (e) { alert(e.message); });
+    });
+    var tokenBox = h('input', { type: 'password', 'aria-label': 'Access token', autocomplete: 'off', style: 'width:18rem' });
+    var al = hs.allowance;
+    nodes.push(h('section', { class: 'card', id: 'hosted-card' }, h('h2', null, 'Badgr hosted tools'),
+      h('p', { class: 'sub' }, 'Optional internet tools such as web search and page reading, with nothing to set up. Your local model still writes every answer, and local use never needs this. You get a few free hosted tool runs, then sign in to keep using them.'),
+      h('div', null, h('label', { for: 'hosted-on' }, hostedCb, ' Allow Badgr hosted tools')),
+      hostedOn ? h('div', { class: 'row', style: 'margin:0.4rem 0' }, h('button', { class: 'act', onclick: function () { api('/api/hosted/refresh', { method: 'POST' }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Check for tools')) : null,
+      h('details', { class: 'muted' }, h('summary', null, 'Advanced: use a different hosted tools address'),
+        h('div', { class: 'row', style: 'margin:0.4rem 0' }, hostedUrl, h('button', { class: 'act quiet', onclick: function () { save({ hosted: { url: hostedUrl.value.trim() } }); } }, 'Save address'))),
+      hostedOn ? h('p', { class: 'muted' }, hs.reachable === false ? 'Could not reach the hosted tools. Local use is not affected.' : hs.reachable ? 'Connected. ' + (hs.capabilities || []).length + ' tool(s) available' + (al ? '. ' + (hs.signedIn ? 'Signed in.' : al.remaining + ' of ' + al.limit + ' free runs left.') : '.') : 'Not checked yet.') : h('p', { class: 'muted' }, 'Off. Nothing is contacted.'),
+      hs.signInRequired ? h('div', { class: 'banner' }, 'The free runs are used up. Sign in with Badgr to keep using hosted tools. Local use is not affected.') : null,
+      hostedOn ? h('div', { class: 'row', style: 'margin:0.4rem 0' },
+        hs.signedIn ? null : h('button', { class: 'act', onclick: function () { api('/api/hosted/sign-in', { method: 'POST' }).then(function (r) { window.location.href = r.url; }).catch(function (e) { alert(e.message); }); } }, 'Sign in with Badgr'),
+        hs.signedIn ? h('button', { class: 'act quiet', onclick: function () { api('/api/hosted/account-token', { method: 'DELETE' }).then(refresh); } }, 'Sign out') : null) : null,
+      hostedOn && !hs.signedIn ? h('details', { class: 'muted' }, h('summary', null, 'Use an access token instead'),
+        h('div', { class: 'row', style: 'margin:0.4rem 0' }, tokenBox, h('button', { class: 'act quiet', onclick: function () { if (!tokenBox.value) return; api('/api/hosted/account-token', { method: 'PUT', body: { token: tokenBox.value } }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Save token'))) : null));
+    caps.capabilities.forEach(function (c) {
+      var extra = null;
+      if (c.id === 'web_search') {
+        var addr = box('SearXNG address', s.searxngUrl);
+        extra = [h('p', { class: 'muted' }, s.searxngUrl ? 'Searches go to your SearXNG at ' + s.searxngUrl + '.' : 'Needs a SearXNG address before it can search. SearXNG is a free search server you run yourself, and its settings.yml must list json under search.formats.'),
+          h('div', { class: 'row', style: 'margin:0.4rem 0' }, addr, h('button', { class: 'act quiet', onclick: function () { save({ searxngUrl: addr.value.trim() }); } }, 'Save address'))];
+      }
+      if (c.id === 'web_read_page') {
+        var sites = box('Sites the page reader may open', ((s.capabilityHosts || {}).web_read_page || []).join(', '), '24rem');
+        extra = [h('p', { class: 'muted' }, 'Reads only the sites you list here, separated by commas. Private addresses are always refused.'),
+          h('div', { class: 'row', style: 'margin:0.4rem 0' }, sites, h('button', { class: 'act quiet', onclick: function () {
+            var hosts = sites.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+            var ch = Object.assign({}, s.capabilityHosts || {}); ch.web_read_page = hosts; save({ capabilityHosts: ch }); } }, 'Save sites'))];
+      }
+      nodes.push(h('section', { class: 'card' },
+        h('div', { class: 'row' }, h('h2', { style: 'margin:0' }, SKILL_NAMES[c.id] || c.title || c.id), c.enabled ? pill('On', 'ok') : pill('Off', 'neutral'), c.source === 'extension' ? pill('Installed by you', 'neutral') : null, c.source === 'hosted' ? pill('Hosted', 'neutral') : null),
+        h('p', { class: 'sub' }, c.description),
+        h('p', { class: 'muted' }, 'Permissions: ' + (c.permissionNotes.length ? c.permissionNotes.join('; ') : 'None')),
+        extra,
+        h('button', { class: 'act' + (c.enabled ? ' quiet' : ''), onclick: function () {
+          if (c.enabled || confirm('Turn on ' + (SKILL_NAMES[c.id] || c.title || c.id) + '? It will be allowed: ' + (c.permissionNotes.join('; ') || 'nothing beyond its own work') + '.')) action('/api/capabilities/' + c.id + (c.enabled ? '/disable' : '/enable'), 'POST'); } }, c.enabled ? 'Turn off' : 'Turn on')));
+    });
+    var extCb = h('input', { type: 'checkbox', id: 'ext' }); extCb.checked = !!s.extensionsEnabled;
+    extCb.addEventListener('change', function () { api('/api/settings', { method: 'PUT', body: { extensionsEnabled: extCb.checked } }).then(function (r) { if (r.restartRequired) alert('Restart Badgr Local for this change to take effect.'); refresh(); }).catch(function (e) { extCb.checked = !extCb.checked; alert(e.message); }); });
+    var iso = s.extensionIsolation;
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Community extensions'),
+      h('p', { class: 'sub' }, 'Extend what your local AI can do with skills you install yourself. They run in a separate process with no network, no access to your files, no programs and none of your keys.'),
+      h('p', { class: 'muted' }, iso && iso.ok === false ? 'Not available on this computer: ' + iso.reason + '. Extensions need Linux with user namespaces.' : 'Off by default. Takes effect after a restart.'),
+      h('div', null, h('label', { for: 'ext' }, extCb, ' Allow installed extensions')),
+      caps.loadErrors.length ? h('div', { class: 'banner' }, 'Could not load: ' + caps.loadErrors.map(function (e) { return e.file + ' (' + e.message + ')'; }).join('; ')) : null));
+
+    // Try a task with the turned-on skills.
+    var installed = (o.ollama.installed || []).map(function (m) { return m.name; });
+    var loaded = (o.ollama.loaded || []).map(function (m) { return m.name; });
+    if (!skillTest.model || installed.indexOf(skillTest.model) < 0) skillTest.model = loaded[0] || installed[0] || '';
+    var enabled = caps.capabilities.filter(function (c) { return c.enabled; });
+    var modelSel = h('select', { 'aria-label': 'Model for the test' }, installed.map(function (n) { var op = h('option', { value: n }, n); if (n === skillTest.model) op.selected = true; return op; }));
+    modelSel.addEventListener('change', function () { skillTest.model = modelSel.value; });
+    var task = h('textarea', { 'aria-label': 'Task to try', rows: '3', style: 'width:100%' }); task.value = skillTest.prompt;
+    task.addEventListener('input', function () { skillTest.prompt = task.value; });
+    var result = h('div', { id: 'skill-out', style: 'margin-top:0.6rem' });
+    function paint() {
+      var t = skillTest.out; result.replaceChildren();
+      if (skillTest.busy) { result.appendChild(h('p', { class: 'muted' }, 'Working. A small model can take a minute.')); return; }
+      if (!t) return;
+      if (t.error) { result.appendChild(h('div', { class: 'banner' }, t.error + (t.code ? ' (' + t.code.replace(/_/g, ' ') + ')' : ''))); return; }
+      result.appendChild(h('p', { class: 'sub' }, t.skills.length ? 'Skills used: ' + t.skills.map(function (k) { return (SKILL_NAMES[k.name] || k.name) + (k.ok ? ' (worked)' : ' (failed' + (k.errorCode ? ': ' + String(k.errorCode).replace(/_/g, ' ') : '') + ')'); }).join(', ') : 'No skill was used for this task. The model answered on its own.'));
+      result.appendChild(h('pre', null, t.reply || '(empty reply)'));
+    }
+    paint();
+    var go = h('button', { class: 'act', disabled: enabled.length === 0 || !skillTest.model, title: enabled.length === 0 ? 'Turn on a skill above first.' : '', onclick: function () {
+      skillTest.busy = true; skillTest.out = null; paint();
+      api('/api/skills/test', { method: 'POST', body: { model: skillTest.model, prompt: skillTest.prompt } })
+        .then(function (r) { skillTest.out = r; }).catch(function (e) { skillTest.out = { error: e.message }; })
+        .then(function () { skillTest.busy = false; paint(); });
+    } }, 'Run test');
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Test your skills'),
+      h('p', { class: 'sub' }, 'Enter a task to try your model with the skills that are on. It runs on this computer only and never uses the paid backup.'),
+      installed.length === 0 ? h('p', { class: 'muted' }, 'No model is installed yet. Download one in Models.') : [
+        enabled.length === 0 ? h('div', { class: 'banner' }, 'No skill is on yet. Turn one on above to try it.') : h('p', { class: 'muted' }, 'On: ' + enabled.map(function (c) { return SKILL_NAMES[c.id] || c.title || c.id; }).join(', ') + '.'),
+        task, h('div', { class: 'row', style: 'margin-top:0.5rem' }, modelSel, go), result]));
+    return nodes;
+  }
+
+  // Playground: chat with a local model, with optional Search and Research. Runs on this computer and is free.
+  // Streams the Playground answer: words are shown as they arrive, then the skills that ran and their sources.
+  function streamPlayground(url, body, signal, onText) {
+    return fetch(url, { method: 'POST', headers: { 'X-Badgr-Local': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ stream: true }, body)), signal: signal }).then(function (r) {
+      var type = r.headers.get('content-type') || '';
+      if (type.indexOf('text/event-stream') < 0) {
+        return r.json().catch(function () { return {}; }).then(function (x) { if (!r.ok) throw new Error((x.error && x.error.message) || x.error || ('HTTP ' + r.status)); return x; });
+      }
+      var reader = r.body.getReader(), dec = new TextDecoder(), buf = '', t0 = Date.now(), first = null, out = { reply: '', skills: [], sources: [], model: body.model, usage: null };
+      function pump() {
+        return reader.read().then(function (c) {
+          if (c.done) return out;
+          buf += dec.decode(c.value, { stream: true });
+          var i;
+          while ((i = buf.indexOf('\n\n')) >= 0) {
+            var ev = buf.slice(0, i); buf = buf.slice(i + 2);
+            var line = ev.split('\n').filter(function (l) { return l.indexOf('data:') === 0; })[0];
+            if (!line || line.indexOf('[DONE]') >= 0) continue;
+            var o; try { o = JSON.parse(line.slice(5)); } catch (e) { continue; }
+            if (o.error) { var err = new Error(o.error.message || 'The local model stopped.'); err.partial = out.reply; throw err; }
+            var ch = o.choices && o.choices[0];
+            if (ch && ch.delta && ch.delta.content) { if (first === null) first = Date.now() - t0; out.reply += ch.delta.content; onText(out.reply); }
+            if (o.badgr) { out.skills = o.badgr.tools || []; out.sources = o.badgr.sources || []; }
+            if (o.usage) out.usage = o.usage;
+          }
+          return pump();
+        });
+      }
+      return pump().then(function (x) {
+        var took = Date.now() - t0, n = x.usage ? x.usage.completion_tokens : null;
+        x.perf = { latencyMs: took, ttftMs: first, outputTokens: n, tokensPerSecond: n && took > 0 ? Math.round(n / (took / 1000) * 10) / 10 : null };
+        return x;
+      });
+    });
+  }
+  var play = { live: '', model: '', messages: [], search: false, research: false, busy: false, error: null, draft: '', ctl: null, startedAt: 0, timer: null, canRetry: false, paint: null };
+  function renderPlayground(r) {
+    var installed = (r.overview.ollama.installed || []).map(function (m) { return m.name; });
+    var loaded = (r.overview.ollama.loaded || []).map(function (m) { return m.name; });
+    if (!play.model || installed.indexOf(play.model) < 0) play.model = loaded[0] || installed[0] || '';
+    if (setupActive(r.overview) || (!r.overview.runtime.apiReady && (r.overview.runtime.setup || {}).phase === 'failed')) return [setupCard(r.overview)];   // stays up until the model has answered a real request
+    if (installed.length === 0) return [statusCard(r.overview), onboardingCard(r.overview), h('section', { class: 'card' }, h('h2', null, 'Playground'), h('p', { class: 'sub' }, 'Download a model to start chatting. Choose one under Get started above, or open Models.'), h('button', { class: 'act', onclick: function () { show('workloads', 'models'); } }, 'Open Models'))];
+    var caps = {}; r.caps.capabilities.forEach(function (c) { caps[c.id] = c; });
+    var log = h('div', { id: 'play-log', 'aria-live': 'polite' });
+    var hostedNote = h('div', { id: 'hosted-note' });
+    var skillStatus = h('div', { id: 'skill-status', 'aria-live': 'polite' });
+    // One plain line each for Search and Research: off, ready (and which kind), or out of free runs.
+    function statusFor(kind) {
+      var label = kind === 'research' ? 'Research' : 'Search';
+      var sets = setsFor(kind);
+      var local = sets[0].every(function (id) { return caps[id] && caps[id].enabled; });
+      var hostedSet = sets[1].every(function (id) { return caps[id] && caps[id].enabled; });
+      var hs = play.hosted || (r.hosted || {});
+      var hostedAvail = sets[1].every(function (id) { return caps[id]; });
+      if (local) return { text: label + ' is ready: using your own search server. Free and unlimited.', tone: 'ok' };
+      if (hostedSet) {
+        var al = (r.hosted && r.hosted.allowance) || {};
+        if ((play.hosted && play.hosted.allowance) || al.limit) al = (play.hosted && play.hosted.allowance) || al;
+        if (r.hosted && r.hosted.signedIn) return { text: label + ' is ready: Badgr hosted tools, signed in.', tone: 'ok' };
+        if (hs.signInRequired || al.remaining === 0) return { text: label + ' is out of free hosted runs (' + (al.limit || 5) + ' of ' + (al.limit || 5) + ' used). Sign in to keep searching. Chatting and local skills still work.', tone: 'warn', signIn: true };
+        return { text: label + ' is ready: Badgr hosted tools, ' + (al.remaining !== undefined ? al.remaining + ' of ' + al.limit + ' free runs left' : 'free runs available') + '.', tone: 'ok' };
+      }
+      if (hostedAvail || sets[0].every(function (id) { return caps[id]; })) return { text: label + ' is off. Tick it to turn it on; you will be asked first.', tone: 'neutral' };
+      return { text: label + ' is not available here. Turn on Badgr hosted tools under Capabilities, or add a search server address in Settings.', tone: 'neutral' };
+    }
+    function paintStatus() {
+      skillStatus.replaceChildren();
+      ['search', 'research'].forEach(function (kind) {
+        var st = statusFor(kind);
+        skillStatus.appendChild(h('p', { class: 'muted', id: 'skill-' + kind }, pill(st.tone === 'ok' ? 'Ready' : st.tone === 'warn' ? 'Used up' : 'Off', st.tone), ' ' + st.text, st.signIn ? h('span', null, ' ', h('button', { class: 'act', onclick: function () { api('/api/hosted/sign-in', { method: 'POST' }).then(function (x) { window.location.href = x.url; }).catch(function (e) { play.error = e.message; paintLog(); }); } }, 'Sign in')) : null));
+      });
+    }
+    function paintNote() {
+      paintStatus();
+      hostedNote.replaceChildren();
+      var on = r.hosted && r.hosted.enabled;
+      if (!on) return;
+      var a = (play.hosted && play.hosted.allowance) || r.hosted.allowance;
+      if ((play.hosted && play.hosted.signInRequired) || r.hosted.signInRequired) { hostedNote.appendChild(h('div', { class: 'banner' }, 'The free hosted runs are used up. Sign in under Capabilities to keep using hosted tools. Chatting and local skills still work.')); return; }
+      if (a) hostedNote.appendChild(h('p', { class: 'muted', id: 'hosted-left' }, (r.hosted.signedIn ? 'Signed in. ' : a.remaining + ' of ' + a.limit + ' free hosted runs left. ') + 'A research task can use up to ' + r.hosted.maxCallsPerTask + '.'));
+    }
+    function stageText() {
+      var kind = play.research ? 'research' : play.search ? 'search' : null;
+      return kind === 'research' ? 'Searching the web, reading sources and writing the answer on your computer' : kind === 'search' ? 'Searching the web and writing the answer on your computer' : 'Writing the answer on your computer';
+    }
+    function busyText() {
+      var sec = Math.max(0, Math.round((Date.now() - play.startedAt) / 1000));
+      var slow = sec >= 30 ? ' This is taking a while; a larger model or a computer short on memory is slower. You can stop it.' : '';
+      return stageText() + '\u2026 ' + sec + 's.' + slow;
+    }
+    function perfText(m) {
+      if (!m.perf) return '';
+      var q = ''; (r.overview.ollama.installed || []).forEach(function (x) { if (x.name === m.model && x.quantization && m.model.indexOf(x.quantization) < 0) q = ' ' + x.quantization; });
+      var bits = [(m.model || '') + q];
+      if (m.perf.ttftMs != null) bits.push('first word ' + (m.perf.ttftMs / 1000).toFixed(1) + 's');
+      if (m.perf.tokensPerSecond) bits.push(m.perf.tokensPerSecond + ' tokens/s overall');
+      if (m.perf.latencyMs !== null && m.perf.latencyMs !== undefined) bits.push((m.perf.latencyMs / 1000).toFixed(1) + 's');
+      return ' \u00b7 ' + bits.join(' \u00b7 ');
+    }
+    function uniqueSkills(list) {
+      var seen = {}, order = [];
+      list.forEach(function (k) { var n = (SKILL_NAMES[k.name] || k.name) + (k.ok ? '' : ' (failed)'); if (!seen[n]) { seen[n] = 0; order.push(n); } seen[n] += 1; });
+      return order.map(function (n) { return seen[n] > 1 ? n + ' \u00d7' + seen[n] : n; }).join(', ');
+    }
+    function hostedUsed(m) { return (m.skills || []).filter(function (k) { return k.ok && String(k.name).indexOf('hosted_') === 0; }).length; }
+    function paintLog() {
+      paintNote();
+      log.replaceChildren();
+      hero.hidden = play.messages.length > 0 || play.busy;
+      play.messages.forEach(function (m) {
+        if (m.role !== 'assistant') { log.appendChild(h('div', { class: 'msg user' }, h('div', { class: 'bubble' }, m.content))); return; }
+        var meta = 'Local \u00b7 Free' + perfText(m) + (hostedUsed(m) ? ' \u00b7 ' + hostedUsed(m) + ' of your free hosted runs' : '');
+        log.appendChild(h('div', { class: 'msg bot' }, h('div', { class: 'bubble' }, m.content),
+          m.skills && m.skills.length ? h('div', { class: 'skillbadge' }, '\u2726 Used ' + uniqueSkills(m.skills)) : null,
+          m.sources && m.sources.length ? h('div', { class: 'src', id: 'play-sources' }, h('span', { class: 'muted' }, 'Sources: '), m.sources.map(function (u) { return /^https?:\/\//i.test(u) ? h('a', { href: u, target: '_blank', rel: 'noopener noreferrer' }, u) : h('span', { class: 'muted' }, u); })) : null,
+          h('p', { class: 'meta' }, meta)));
+      });
+      if (play.busy && play.live) log.appendChild(h('div', { class: 'msg bot' }, h('div', { class: 'bubble', id: 'play-live' }, play.live), h('p', { class: 'meta' }, 'Local \u00b7 Free \u00b7 writing\u2026')));
+      if (play.busy) {
+        log.appendChild(h('div', { class: 'row', id: 'play-busy', style: 'color:var(--mute)' }, h('span', { class: 'muted dots', id: 'play-busy-text' }, busyText()),
+          h('button', { class: 'act quiet', id: 'play-stop', onclick: function () { if (play.ctl) play.ctl.abort(); } }, 'Stop')));
+      }
+      if (play.error) log.appendChild(h('div', { class: 'banner' }, play.error, play.canRetry ? h('span', null, ' ', h('button', { class: 'act', id: 'play-retry', onclick: function () { run(); } }, 'Try again')) : null));
+    }
+    // Local skills come first (free, unlimited, nothing leaves this computer). Hosted skills are used only when the local ones are not on.
+    function setsFor(kind) { return kind === 'research' ? [['web_search', 'web_read_page'], ['hosted_web_search', 'hosted_web_read_page']] : [['web_search'], ['hosted_web_search']]; }
+    function isReady(kind) { return setsFor(kind).some(function (set) { return set.every(function (id) { return caps[id] && caps[id].enabled; }); }); }
+    function choose(kind) {
+      var registered = setsFor(kind).filter(function (set) { return set.every(function (id) { return caps[id]; }); });
+      if (registered.length > 1 && !(r.settings && r.settings.searxngUrl)) return registered[1];   // no local search server set up: offer the hosted tools
+      return registered[0] || setsFor(kind)[0];
+    }
+    function need(ids) { return ids.filter(function (id) { return !caps[id] || !caps[id].enabled; }); }
+    function turnOn(ids, done) {
+      var chain = Promise.resolve();
+      ids.forEach(function (id) {
+        var c = caps[id];
+        if (!c) { chain = chain.then(function () { throw new Error('This skill is not available on this computer.'); }); return; }
+        chain = chain.then(function () {
+          var left = c.source === 'hosted' && r.hosted && r.hosted.allowance ? ' You have ' + r.hosted.allowance.remaining + ' of ' + r.hosted.allowance.limit + ' free hosted runs left, and one research task can use several.' : '';
+          if (!confirm('Turn on ' + (SKILL_NAMES[id] || c.title || id) + '? It will be allowed: ' + (c.permissionNotes.join('; ') || 'nothing beyond its own work') + '.' + left)) throw new Error('cancelled');
+          return api('/api/capabilities/' + id + '/enable', { method: 'POST' }).then(function (x) { caps[id] = x.capability; });
+        });
+      });
+      chain.then(function () { done(true); }, function (e) { if (e.message !== 'cancelled') play.error = e.message; done(false); });
+    }
+    var searchCb = h('input', { type: 'checkbox', id: 'play-search' }); searchCb.checked = play.search;
+    var researchCb = h('input', { type: 'checkbox', id: 'play-research' }); researchCb.checked = play.research;
+    function toggle(cb, key, kind, other, otherKey) {
+      cb.addEventListener('change', function () {
+        play.error = null;
+        if (!cb.checked) { play[key] = false; paintLog(); return; }
+        turnOn(isReady(kind) ? [] : need(choose(kind)), function (ok) { cb.checked = ok; play[key] = ok; if (ok && other) { other.checked = false; play[otherKey] = false; } paintLog(); });
+      });
+    }
+    toggle(searchCb, 'search', 'search', researchCb, 'research');
+    toggle(researchCb, 'research', 'research', searchCb, 'search');
+    var hero = h('div', { class: 'hero' }, h('h3', null, 'What can I help you with?'), h('p', null, 'Your AI, running locally.'), h('div', { class: 'chips' }, [['Research the web', 'Research the latest news on '], ['Find products', 'Find the best-reviewed products for '], ['Write code', 'Write a function that '], ['Analyse websites', 'Read and summarise this page: ']].map(function (c) { return h('button', { class: 'chip', onclick: function () { box.value = c[1]; play.draft = c[1]; box.focus(); } }, c[0]); })));
+    var modelSel = h('select', { 'aria-label': 'Model' }, installed.map(function (n) { var op = h('option', { value: n }, n); if (n === play.model) op.selected = true; return op; }));
+    modelSel.addEventListener('change', function () { play.model = modelSel.value; });
+    var box = h('textarea', { 'aria-label': 'Message', rows: '2', placeholder: 'Ask anything' }); box.value = play.draft;
+    box.addEventListener('input', function () { play.draft = box.value; });
+    function run() {
+      play.busy = true; play.error = null; play.canRetry = false; play.startedAt = Date.now(); play.ctl = new AbortController();
+      clearInterval(play.timer);
+      play.timer = setInterval(function () { var t = document.getElementById('play-busy-text'); if (t) t.textContent = busyText(); }, 1000);
+      play.paint();
+      var body = { model: play.model, search: play.search, research: play.research, messages: play.messages.map(function (m) { return { role: m.role, content: m.content }; }) };
+      play.live = '';
+      streamPlayground('/api/playground', body, play.ctl.signal, function (t) { play.live = t; play.paint(); })
+        .then(function (x) { play.live = ''; play.messages.push({ role: 'assistant', content: x.reply || '(empty reply)', skills: x.skills, sources: x.sources, hosted: x.hosted, perf: x.perf, model: x.model }); play.hosted = x.hosted; })
+        .catch(function (e) {
+          if (play.live) { play.messages.push({ role: 'assistant', content: play.live, skills: [], sources: [], model: play.model }); play.live = ''; }
+          if (e && e.name === 'AbortError') { play.error = 'Stopped. Nothing more is being generated.'; play.canRetry = true; }
+          else { play.error = e.message; play.canRetry = true; }
+        })
+        .then(function () { play.busy = false; clearInterval(play.timer); play.ctl = null; play.paint(); });
+    }
+    function send() {
+      var text = box.value.trim();
+      if (!text || play.busy) return;
+      play.messages.push({ role: 'user', content: text }); play.draft = ''; box.value = '';
+      run();
+    }
+    var sendBtn = h('button', { class: 'send', 'aria-label': 'Send', title: 'Send', onclick: send }, '\u2191');
+    box.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+    var clearBtn = h('button', { class: 'newchat', onclick: function () { play.messages = []; play.error = null; paintLog(); } }, 'New chat');
+    // The page can be redrawn while a request is running. The request must finish by painting the chat that is on screen now, not the one it started in.
+    play.paint = paintLog;
+    paintLog();
+    var o = r.overview, perf = null;
+    for (var q = play.messages.length - 1; q >= 0; q--) if (play.messages[q].perf && play.messages[q].perf.tokensPerSecond) { perf = play.messages[q].perf.tokensPerSecond; break; }
+    var mem = o.machine && o.machine.memory && o.machine.memory.totalBytes ? (o.machine.memory.totalBytes / 1073741824).toFixed(1) + ' GB RAM' : null;
+    var foot = h('div', { class: 'pg-foot', id: 'play-foot' }, h('span', null, h('b', null, 'Local inference')), perf ? h('span', null, h('b', null, perf), ' tok/s') : null, mem ? h('span', null, h('b', null, mem.split(' ')[0]), ' GB RAM') : null, h('span', null, h('b', null, '$0.00'), ' cloud cost'));
+    return [h('div', { class: 'pg' },
+      h('div', { class: 'pg-bar' }, modelSel, h('span', { class: 'pg-rt' }, (o.runtime && o.runtime.label) || 'llama.cpp')),
+      hero, log,
+      h('div', { class: 'composer' }, box, h('div', { class: 'tools' }, h('label', { for: 'play-search' }, searchCb, ' Search'), h('label', { for: 'play-research' }, researchCb, ' Research'), h('span', { class: 'spacer' }), clearBtn, sendBtn)),
+      h('div', { class: 'pg-status' }, skillStatus, hostedNote),
+      h('p', { class: 'muted', id: 'play-privacy', style: 'text-align:center;margin:0;font-size:12.5px' }, r.hosted && r.hosted.enabled
+        ? 'Running on your computer. Free. Your messages and the answers stay on this computer. Because hosted tools are on, Search and Research can send the words they look up, or a page address, to Badgr hosted tools. Turn them off under Capabilities to keep everything local.'
+        : 'Running on your computer. Free. Nothing is sent to the cloud, and no account is needed.'),
+      foot)];
+  }
+
+
+  // Navigation follows the Badgr dashboard: Overview, Workloads, AI API, Compute, Settings. The cards below keep
+  // their own renderers; HOME says which section each card belongs to. A card with no heading stays with the card
+  // before it, and a heading that is not listed lands in Settings, so nothing can disappear from the page.
+  // Seven local tabs. Each tab shows one page; the page keys (view/sub) are what the renderers below already use. Compute is a
+  // later-release tab, built here but shown only when its feature is on (see FEATURES, loaded from /api/overview).
+  var TABS = { playground: ['ai-api', 'playground'], models: ['workloads', 'models'], settings: ['settings', 'privacy'], compute: ['compute', 'computer'] };
+  var TAB_FEATURE = { playground: 'playground', models: 'localInference', compute: 'computeDashboard' };
+  // Settings is one tab. Its sections reuse the existing pages: API address and keys, skills, request history, permissions.
+  var SETTINGS_SUBS = [['ai-api', 'connect', 'API and keys'], ['ai-api', 'capabilities', 'Skills'], ['workloads', 'requests', 'Request history'], ['settings', 'privacy', 'Permissions and runtime']];
+  function inSettings(v, sb) { return SETTINGS_SUBS.some(function (t) { return t[0] === v && t[1] === sb; }) || (v === 'compute' && sb === 'backup' && false); }
+  var FEATURES = {};
+  function on(name) { return FEATURES[name] === true; }
+  var NAV = {
+    overview: [['summary', 'Summary']],
+    workloads: [['models', 'Models'], ['requests', 'Requests']],
+    'ai-api': [['connect', 'Connect apps'], ['playground', 'Playground'], ['capabilities', 'Skills']],
+    compute: [['computer', 'This computer'], ['backup', 'Cloud backup'], ['gpu', 'Your GPU']],
+    settings: [['privacy', 'Settings']]
+  };
+  function updateHeader() {
+    api('/api/overview').then(function (o) {
+      var rt = o.runtime, el = document.getElementById('hdr-status'); if (!el) return;
+      el.textContent = rt.apiReady ? 'Online \u00b7 ' + rt.label + ' \u00b7 API ready' : rt.label + ' \u00b7 ' + (STAGE_LABEL[rt.stage] || rt.stage);
+      el.className = rt.apiReady ? 'up' : '';
+      el.title = (rt.activeModel ? 'Active model: ' + rt.activeModel : 'No model running');
+    }, function () { var el = document.getElementById('hdr-status'); if (el) el.textContent = 'Badgr Local is not responding'; });
+  }
+  function applyTabs() {
+    Object.keys(TAB_FEATURE).forEach(function (id) { var b = document.getElementById('tab-' + id); if (b) b.hidden = !on(TAB_FEATURE[id]); });
+  }
+  var HOME = {
+    'Local AI status': 'workloads/models', 'Get started': 'workloads/models', 'Setting up': 'workloads/models', 'Model compatibility': 'compute/computer', 'Runtime': 'settings/privacy',
+    'Machine': 'compute/computer', 'Models': 'workloads/models', 'Choose a model variant': 'workloads/models',
+    'Backup inference': 'compute/backup', 'Backup inference with Badgr Cloud': 'compute/backup', 'Backup model (advanced: any OpenAI-compatible provider)': 'compute/backup',
+    'Connect any application': 'ai-api/connect', 'Hardware': 'compute/computer', 'Applications and agents': 'ai-api/connect',
+    'Become a compute provider': 'compute/gpu', 'Connect this GPU to Badgr': 'compute/gpu',
+    'Performance: hardware right now': 'workloads/requests', 'Performance: speed by model': 'workloads/requests',
+    'Local API': 'ai-api/connect', 'Badgr Local API keys': 'ai-api/connect', 'Logging and access': 'settings/privacy'
+  };
+  var SOURCES = { 'workloads/models': ['overview'], 'ai-api/connect': ['overview', 'settings'], 'compute/computer': ['overview'], 'compute/backup': ['overview', 'settings'], 'compute/gpu': ['overview', 'settings'], 'settings/keys': ['settings'], 'settings/privacy': ['settings'] };
+  function placeNodes(nodes, fallback) {
+    var at = fallback, out = {};
+    nodes.forEach(function (n) {
+      var t = n && n.querySelector ? n.querySelector('h2') : null;
+      if (t && n.tagName === 'SECTION') at = HOME[t.textContent] || 'settings/privacy';
+      (out[at] = out[at] || []).push(n);
+    });
+    return out;
+  }
+  function ownedBy(here, groups) {
+    var found = [];
+    groups.forEach(function (g) { found = found.concat(g[here] || []); });
+    return found;
+  }
+  function homeCard(d) {
+    var o = d.overview, m = o.machine, bk = o.backup, loaded = (o.ollama.loaded || []).length, rs = d.requests;
+    var ready = o.runtime.apiReady ? 'Ready for local inference' : o.runtime.stage === 'runtime_missing' ? o.runtime.label + ' is not installed' : o.runtime.stage === 'no_model' ? 'Choose a model to get started' : o.runtime.stage === 'loading' ? 'Starting the model' : 'No model is running';
+    var first = onboardingCard(o);
+    if (setupActive(o) || (!o.runtime.apiReady && (o.runtime.setup || {}).phase === 'failed')) return [setupCard(o)];
+    return [statusCard(o), first, h('section', { class: 'card' }, h('h2', null, 'This computer'),
+      h('div', { class: 'grid' },
+        kv('Runtime', o.runtime.label), kv('Active model', o.runtime.activeModel || 'None'), kv('API', o.runtime.apiReady ? 'Ready' : 'Not ready'), kv('Connected apps', String(o.clients.length)), kv('Local inference', 'Free'), kv('Loaded models', o.ollama.reachable ? loaded : unavailable),
+        kv('Memory', gb(m.memory.totalBytes) + ' total'), kv('GPU', m.gpus[0] ? m.gpus[0].name : (m.accelerator === 'apple-silicon' ? 'Apple silicon (shared memory)' : 'None detected')),
+        kv('Requests through Badgr Local', rs.total), on('cloudBackup') ? kv('Cloud backup', bk && bk.enabled ? (bk.ready ? 'On' : 'Needs setup') : 'Off') : null),
+      h('p', { class: 'sub' }, (m.cpu.model || 'This computer') + ' · ' + gb(m.memory.totalBytes) + ' memory · ' + ready)),
+      h('section', { class: 'card' }, h('h2', null, 'Quick actions'), h('div', { class: 'row' },
+        h('button', { class: 'act', onclick: function () { show('workloads', 'models'); } }, 'Browse models'),
+        h('button', { class: 'act quiet', onclick: function () { show('ai-api', 'playground'); } }, 'Open the Playground'),
+        h('button', { class: 'act quiet', onclick: function () { show('ai-api', 'connect'); } }, 'Connect an app'), on('cloudBackup') ? h('button', { class: 'act quiet', onclick: function () { show('compute', 'backup'); } }, 'Cloud backup') : null))];
+  }
+
+  function refresh() {
+    var p, here = view + '/' + sub;
+    if (here === 'overview/summary') p = Promise.all([api('/api/overview'), api('/api/requests?limit=1')]).then(function (r) { return homeCard({ overview: r[0], requests: r[1].summary }); });
+    else if (here === 'ai-api/playground') p = Promise.all([api('/api/overview'), api('/api/capabilities'), api('/api/settings'), api('/api/hosted')]).then(function (r) { return renderPlayground({ overview: r[0], caps: r[1], settings: r[2], hosted: r[3] }); });
+    else if (here === 'ai-api/capabilities') p = Promise.all([api('/api/settings'), api('/api/overview'), api('/api/capabilities'), api('/api/hosted')]).then(function (r) { return renderSkills({ settings: r[0], overview: r[1], caps: r[2], hosted: r[3] }); });
+    else if (here === 'workloads/requests') { var q = new URLSearchParams(); Object.keys(filters).forEach(function (k) { if (filters[k]) q.set(k, filters[k]); }); p = Promise.all([api('/api/requests?' + q), api('/api/overview')]).then(function (r) { return renderRequests(r[0], r[1]); }); }
+    else {
+      var need = SOURCES[here] || ['settings'];
+      var loadOverview = need.indexOf('overview') >= 0 ? api('/api/overview').then(function (d) { return placeNodes(renderOverview(d), 'compute/computer'); }) : Promise.resolve({});
+      var loadSettings = need.indexOf('settings') >= 0 ? Promise.all([api('/api/settings'), api('/api/clients'), api('/api/overview'), api('/api/capabilities'), byoCache ? Promise.resolve(byoCache) : api('/api/byo').then(function (b) { byoCache = b; return b; }).catch(function () { return null; })]).then(function (r) { return placeNodes(renderSettings({ settings: r[0], clients: r[1].clients, overview: r[2], caps: r[3], byo: r[4] }), 'settings/privacy'); }) : Promise.resolve({});
+      p = Promise.all([loadOverview, loadSettings]).then(function (g) { return ownedBy(here, g); });
+    }
+    return p.then(function (nodes) { if (fast && !nodes.some(function (n) { return n && (n.id === 'setup-card' || n.id === 'runtime-status'); })) { clearInterval(fast); fast = null; }   // setup is over: stop the fast refresh
+      if (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && here !== 'workloads/requests') return; main.replaceChildren.apply(main, nodes.filter(Boolean)); }).catch(function (e) { main.replaceChildren(fail(e)); });
+  }
+
+  function show(v, which) {
+    view = v;
+    sub = which || NAV[v][0][0];
+    lastKey = null;
+    var tabOf = v === 'compute' ? 'compute' : inSettings(v, sub) || v === 'settings' ? 'settings' : v === 'workloads' && sub === 'models' ? 'models' : 'playground';
+    document.querySelectorAll('nav button').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.view === tabOf)); });
+    var bar = document.getElementById('subnav');
+    var subs = tabOf === 'settings'
+      ? SETTINGS_SUBS.map(function (t) { return t; }).concat(on('cloudBackup') ? [['compute', 'backup', 'Cloud backup']] : [])
+      : tabOf === 'compute' ? NAV.compute.filter(function (t) { return t[0] === 'computer' || (t[0] === 'backup' && on('cloudBackup')) || (t[0] === 'gpu' && (on('byoGpu') || on('supplierCompute'))); }).map(function (t) { return ['compute', t[0], t[1]]; }) : [];
+    bar.replaceChildren.apply(bar, subs.length < 2 ? [] : subs.map(function (t) {
+      return h('button', { class: 'act quiet', role: 'tab', id: 'sub-' + t[1], 'aria-selected': String(t[0] === v && t[1] === sub), onclick: function () { show(t[0], t[1]); } }, t[2]);
+    }));
+    refresh();
+    clearInterval(timer);
+    var here = v + '/' + sub;
+    if (here === 'overview/summary' || here === 'workloads/models' || here === 'workloads/requests' || here === 'compute/computer') timer = setInterval(refresh, 4000);
+  }
+  document.querySelectorAll('nav button').forEach(function (b) { b.addEventListener('click', function () { var t = TABS[b.dataset.view]; show(t[0], t[1]); }); });
+  api('/api/overview').then(function (o) { FEATURES = o.features || {}; }, function () {}).then(function () { applyTabs(); updateHeader(); setInterval(updateHeader, 5000); show('ai-api', 'playground'); });
+})();
+</script>
+</body>
+</html>

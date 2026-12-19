@@ -13,7 +13,7 @@ const INDEX_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '
 
 /**
  * A minimal stand-in for the real Badgr API: enough of POST /v1/run,
- * GET /v1/deployments/:id(/logs) and DELETE /v1/deployments/:id to prove the
+ * GET /v1/deployments/:id(/logs) and POST /v1/jobs/:id/cancel to prove the
  * Action's full submit -> poll -> stream -> output journey works over a real
  * HTTP round trip, not a mocked fetch. This is the GitHub Action -> Badgr Job
  * -> result propagation path from the locked spec's E2E requirement.
@@ -27,14 +27,14 @@ function startFakeBadgr({ finalStatus, finalCost = 0.42 }) {
     req.on('data', chunk => { body += chunk; });
     req.on('end', () => {
       res.setHeader('Content-Type', 'application/json');
-      if (req.method === 'POST' && req.url === '/run') {
+      if (req.method === 'POST' && req.url === '/jobs') {
         res.end(JSON.stringify({ deployment_id: 'dep_e2e', status_url: 'https://aibadgr.com/r/dep_e2e' }));
-      } else if (req.method === 'GET' && req.url === '/deployments/dep_e2e') {
+      } else if (req.method === 'GET' && req.url === '/jobs/dep_e2e') {
         polls += 1;
         res.end(JSON.stringify({ status: polls < 2 ? 'running' : finalStatus, accrued_cost_usd: finalCost }));
-      } else if (req.method === 'GET' && req.url === '/deployments/dep_e2e/logs') {
+      } else if (req.method === 'GET' && req.url === '/jobs/dep_e2e/logs') {
         res.end(JSON.stringify({ logs: polls < 2 ? ['booting\n'] : ['booting\n', 'hello from Badgr\n'] }));
-      } else if (req.method === 'DELETE' && req.url === '/deployments/dep_e2e') {
+      } else if (req.method === 'POST' && req.url === '/jobs/dep_e2e/cancel') {
         res.end(JSON.stringify({ status: 'canceled' }));
       } else {
         res.statusCode = 404;
@@ -76,10 +76,10 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
     await run();
     server.close();
 
-    expect(requests[0]).toBe('POST /run');
+    expect(requests[0]).toBe('POST /jobs');
     expect(requests.slice(1)).toHaveLength(4);
-    expect(requests.filter(request => request === 'GET /deployments/dep_e2e')).toHaveLength(2);
-    expect(requests.filter(request => request === 'GET /deployments/dep_e2e/logs')).toHaveLength(2);
+    expect(requests.filter(request => request === 'GET /jobs/dep_e2e')).toHaveLength(2);
+    expect(requests.filter(request => request === 'GET /jobs/dep_e2e/logs')).toHaveLength(2);
     const outputs = await readFile(outputFile, 'utf8');
     expect(outputs).toContain('BADGR_JOB_ID=dep_e2e\n');
     expect(outputs).toContain('BADGR_RUN_URL=https://aibadgr.com/r/dep_e2e\n');
@@ -133,13 +133,13 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
       req.on('data', () => {});
       req.on('end', () => {
         res.setHeader('Content-Type', 'application/json');
-        if (req.method === 'POST' && req.url === '/run') {
+        if (req.method === 'POST' && req.url === '/jobs') {
           res.end(JSON.stringify({ deployment_id: 'dep_fallback', status_url: 'https://aibadgr.com/r/dep_fallback' }));
-        } else if (req.method === 'GET' && req.url === '/deployments/dep_fallback') {
+        } else if (req.method === 'GET' && req.url === '/jobs/dep_fallback') {
           const step = routingSequence[Math.min(polls, routingSequence.length - 1)];
           polls += 1;
           res.end(JSON.stringify(step));
-        } else if (req.method === 'GET' && req.url === '/deployments/dep_fallback/logs') {
+        } else if (req.method === 'GET' && req.url === '/jobs/dep_fallback/logs') {
           // The workload's own output only appears once provisioning actually
           // succeeded and the command ran - never once per routing attempt.
           const ran = polls >= 3;
@@ -169,8 +169,8 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
     await run();
     server.close();
 
-    expect(requests.filter(r => r === 'POST /run')).toHaveLength(1);
-    const logLines = requests.filter(r => r === 'GET /deployments/dep_fallback/logs').length;
+    expect(requests.filter(r => r === 'POST /jobs')).toHaveLength(1);
+    const logLines = requests.filter(r => r === 'GET /jobs/dep_fallback/logs').length;
     expect(logLines).toBeGreaterThan(0);
     const outputs = await readFile(outputFile, 'utf8');
     expect(outputs).toContain('BADGR_STATUS=succeeded\n');
@@ -193,15 +193,15 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
       req.on('data', () => {});
       req.on('end', () => {
         res.setHeader('Content-Type', 'application/json');
-        if (req.method === 'POST' && req.url === '/run') {
+        if (req.method === 'POST' && req.url === '/jobs') {
           res.end(JSON.stringify({ deployment_id: 'dep_watchdog', status_url: 'https://aibadgr.com/r/dep_watchdog' }));
-        } else if (req.method === 'GET' && req.url === '/deployments/dep_watchdog') {
+        } else if (req.method === 'GET' && req.url === '/jobs/dep_watchdog') {
           res.end(JSON.stringify(
             watchdogFired
               ? { status: 'stopped', accrued_cost_usd: 0.5 }
               : { status: 'running' },
           ));
-        } else if (req.method === 'GET' && req.url === '/deployments/dep_watchdog/logs') {
+        } else if (req.method === 'GET' && req.url === '/jobs/dep_watchdog/logs') {
           res.end(JSON.stringify({ logs: ['still running\n'] }));
         } else {
           res.statusCode = 404;
@@ -230,7 +230,7 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
     // race against process startup.
     await new Promise(resolve => {
       const check = setInterval(() => {
-        if (requests.some(r => r === 'GET /deployments/dep_watchdog')) { clearInterval(check); resolve(); }
+        if (requests.some(r => r === 'GET /jobs/dep_watchdog')) { clearInterval(check); resolve(); }
       }, 20);
     });
 
@@ -240,11 +240,11 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
     // via a fresh, unrelated HTTP call (not through the now-dead child) that the
     // job still reaches a capped terminal state on its own.
     await new Promise(resolve => setTimeout(resolve, 400));
-    const finalStatus = await fetch(`http://127.0.0.1:${port}/deployments/dep_watchdog`).then(r => r.json());
+    const finalStatus = await fetch(`http://127.0.0.1:${port}/jobs/dep_watchdog`).then(r => r.json());
     server.close();
 
     expect(finalStatus.status).toBe('stopped');
-    expect(requests.some(r => r === 'DELETE /deployments/dep_watchdog')).toBe(false);
+    expect(requests.some(r => r === 'POST /jobs/dep_watchdog/cancel')).toBe(false);
   });
 
   it('pins execution to the exact triggering commit for a real repo command, not whatever HEAD becomes later', async () => {
@@ -258,12 +258,12 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
       req.on('data', chunk => { body += chunk; });
       req.on('end', () => {
         res.setHeader('Content-Type', 'application/json');
-        if (req.method === 'POST' && req.url === '/run') {
-          submittedBody = JSON.parse(body);
+        if (req.method === 'POST' && req.url === '/jobs') {
+          submittedBody = JSON.parse(body).input;   // the /run body, nested as the Jobs request input
           res.end(JSON.stringify({ deployment_id: 'dep_ref', status_url: 'https://aibadgr.com/r/dep_ref' }));
-        } else if (req.method === 'GET' && req.url === '/deployments/dep_ref') {
+        } else if (req.method === 'GET' && req.url === '/jobs/dep_ref') {
           res.end(JSON.stringify({ status: 'succeeded', accrued_cost_usd: 0.05 }));
-        } else if (req.method === 'GET' && req.url === '/deployments/dep_ref/logs') {
+        } else if (req.method === 'GET' && req.url === '/jobs/dep_ref/logs') {
           res.end(JSON.stringify({ logs: ['npm test output\n'] }));
         } else {
           res.statusCode = 404;
@@ -302,13 +302,13 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
       req.on('data', () => {});
       req.on('end', () => {
         res.setHeader('Content-Type', 'application/json');
-        if (req.method === 'POST' && req.url === '/run') {
+        if (req.method === 'POST' && req.url === '/jobs') {
           res.end(JSON.stringify({ deployment_id: 'dep_timeout', status_url: 'https://aibadgr.com/r/dep_timeout' }));
-        } else if (req.method === 'GET' && req.url === '/deployments/dep_timeout') {
+        } else if (req.method === 'GET' && req.url === '/jobs/dep_timeout') {
           // Backend enforces max-runtime server-side and stops the job -
           // the workload (`sleep 300`) never got anywhere near finishing.
           res.end(JSON.stringify({ status: 'stopped', accrued_cost_usd: 0.02, stop_reason: 'max_runtime_exceeded' }));
-        } else if (req.method === 'GET' && req.url === '/deployments/dep_timeout/logs') {
+        } else if (req.method === 'GET' && req.url === '/jobs/dep_timeout/logs') {
           res.end(JSON.stringify({ logs: [] }));
         } else {
           res.statusCode = 404;
@@ -340,7 +340,7 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
     expect(outputs).toContain('BADGR_COST=0.02\n');
   });
 
-  it('tears the job down through the real DELETE call on a catchable GitHub cancellation (SIGTERM)', async () => {
+  it('tears the job down through the real cancel call on a catchable GitHub cancellation (SIGTERM)', async () => {
     // Test scenario 6: unlike SIGKILL (uncatchable, tested above), a workflow
     // cancellation delivers SIGTERM, which index.js *does* handle by calling the
     // existing teardown endpoint before exiting. This proves that path fires.
@@ -350,13 +350,13 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
       req.on('data', () => {});
       req.on('end', () => {
         res.setHeader('Content-Type', 'application/json');
-        if (req.method === 'POST' && req.url === '/run') {
+        if (req.method === 'POST' && req.url === '/jobs') {
           res.end(JSON.stringify({ deployment_id: 'dep_cancel', status_url: 'https://aibadgr.com/r/dep_cancel' }));
-        } else if (req.method === 'GET' && req.url === '/deployments/dep_cancel') {
+        } else if (req.method === 'GET' && req.url === '/jobs/dep_cancel') {
           res.end(JSON.stringify({ status: 'running' }));
-        } else if (req.method === 'GET' && req.url === '/deployments/dep_cancel/logs') {
+        } else if (req.method === 'GET' && req.url === '/jobs/dep_cancel/logs') {
           res.end(JSON.stringify({ logs: ['still running\n'] }));
-        } else if (req.method === 'DELETE' && req.url === '/deployments/dep_cancel') {
+        } else if (req.method === 'POST' && req.url === '/jobs/dep_cancel/cancel') {
           res.end(JSON.stringify({ status: 'canceled', accrued_cost_usd: 0.03 }));
         } else {
           res.statusCode = 404;
@@ -382,7 +382,7 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
 
     await new Promise(resolve => {
       const check = setInterval(() => {
-        if (requests.some(r => r === 'GET /deployments/dep_cancel')) { clearInterval(check); resolve(); }
+        if (requests.some(r => r === 'GET /jobs/dep_cancel')) { clearInterval(check); resolve(); }
       }, 20);
     });
 
@@ -391,7 +391,7 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
     await new Promise(resolve => child.once('exit', resolve));
     server.close();
 
-    expect(requests.some(r => r === 'DELETE /deployments/dep_cancel')).toBe(true);
+    expect(requests.some(r => r === 'POST /jobs/dep_cancel/cancel')).toBe(true);
   });
 
   it('emits every secret mask before any log content that could contain it, so a leaked secret is still suppressed', async () => {
@@ -405,11 +405,11 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
       req.on('data', () => {});
       req.on('end', () => {
         res.setHeader('Content-Type', 'application/json');
-        if (req.method === 'POST' && req.url === '/run') {
+        if (req.method === 'POST' && req.url === '/jobs') {
           res.end(JSON.stringify({ deployment_id: 'dep_leak', status_url: 'https://aibadgr.com/r/dep_leak' }));
-        } else if (req.method === 'GET' && req.url === '/deployments/dep_leak') {
+        } else if (req.method === 'GET' && req.url === '/jobs/dep_leak') {
           res.end(JSON.stringify({ status: 'succeeded', accrued_cost_usd: 0.01 }));
-        } else if (req.method === 'GET' && req.url === '/deployments/dep_leak/logs') {
+        } else if (req.method === 'GET' && req.url === '/jobs/dep_leak/logs') {
           // A careless `env` in the workload leaking its own secret back through logs.
           res.end(JSON.stringify({ logs: [`ANTHROPIC_API_KEY=${leakedSecret}\n`] }));
         } else {
@@ -454,11 +454,11 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
       req.on('end', () => {
         requests.push({ method: req.method, url: req.url, body: body ? JSON.parse(body) : null });
         res.setHeader('Content-Type', 'application/json');
-        if (req.method === 'POST' && req.url === '/run') {
+        if (req.method === 'POST' && req.url === '/jobs') {
           res.end(JSON.stringify({ deployment_id: 'dep_triage', status_url: 'https://aibadgr.com/r/dep_triage' }));
-        } else if (req.method === 'GET' && req.url === '/deployments/dep_triage') {
+        } else if (req.method === 'GET' && req.url === '/jobs/dep_triage') {
           res.end(JSON.stringify({ status: 'succeeded', accrued_cost_usd: 0.11 }));
-        } else if (req.method === 'GET' && req.url === '/deployments/dep_triage/logs') {
+        } else if (req.method === 'GET' && req.url === '/jobs/dep_triage/logs') {
           res.end(JSON.stringify({ logs: ['triaged 4 issues\n'] }));
         } else {
           res.statusCode = 404;
@@ -477,7 +477,7 @@ describe('aibadgr/badgr-run@v1 end-to-end against a real Badgr-shaped HTTP API',
     });
     server.close();
 
-    const submitted = requests.find(r => r.method === 'POST' && r.url === '/run').body;
+    const submitted = requests.find(r => r.method === 'POST' && r.url === '/jobs').body.input;
     expect(submitted).toMatchObject({
       github_url: 'https://github.com/acme/app', github_ref: 'deadbeef',
       command_argv: ['agent-toolkit', 'loop', 'run', 'daily-triage'],

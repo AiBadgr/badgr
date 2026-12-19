@@ -1,0 +1,15 @@
+{
+  "name": "badgr-public",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Public source for the Badgr CLI and Badgr Local. npm workspaces root.",
+  "workspaces": [
+    "packages/badgr-cli",
+    "packages/badgr-local",
+    "packages/shared",
+    "packages/badgr-run-action"
+  ],
+  "devDependencies": {
+    "vitest": "^4.1.8"
+  }
+}

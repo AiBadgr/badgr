@@ -98,11 +98,9 @@ describe('badgr serve openwebui — reuses a running vLLM endpoint', () => {
 
 describe('badgr serve openwebui — launches vLLM first when none is running', () => {
   it('serves vLLM (warning about the separate budget), then Open WebUI wired to the new endpoint', async () => {
-    // listDeployments is called 4 times: pre-launch discovery (none) →
-    // vLLM's own duplicate check (none) → post-launch discovery (found) →
-    // Open WebUI's own duplicate check (none — no image field to match).
+    // listDeployments is called twice: pre-launch discovery (none) → post-launch discovery (found). Duplicate
+    // detection is the server's job (409 DUPLICATE_SERVE), so neither launch lists deployments for it.
     api.listDeployments
-      .mockResolvedValueOnce({ deployments: [], count: 0 })
       .mockResolvedValueOnce({ deployments: [], count: 0 })
       .mockResolvedValueOnce({
         deployments: [{
@@ -139,7 +137,6 @@ describe('badgr serve openwebui — launches vLLM first when none is running', (
   it('prints a badgr down hint for the auto-launched vLLM deployment if Open WebUI then fails', async () => {
     api.listDeployments
       .mockResolvedValueOnce({ deployments: [], count: 0 })  // pre-launch discovery
-      .mockResolvedValueOnce({ deployments: [], count: 0 })  // vLLM's own dup-check
       .mockResolvedValueOnce({                                // post-launch discovery — vLLM is up
         deployments: [{
           deployment_id: 'dep-vllm-999',

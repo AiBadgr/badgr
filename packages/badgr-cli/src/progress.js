@@ -33,13 +33,33 @@ export function clearBlock(lineCount) {
 // `badgr serve` (deployment) and `badgr run` (job): elapsed time, a status
 // word, an *estimated* spend (never presented as confirmed while billing is
 // still live), and the exact commands to inspect logs or stop billing.
-export function renderLiveBlock(chalk, { stageLine, elapsedSec, statusWord, spend, id, maxCost }) {
+/**
+ * One line for the live block while a launch may be falling back: which attempt is running and how much of the
+ * shared --startup-timeout budget is left. `attempts` is the deployment's attempt_evidence (one entry per offer
+ * tried so far); null when there is nothing worth saying (first attempt, no explicit budget).
+ */
+export function launchBudgetNote({ attempts, budgetSec, elapsedSec }) {
+  const tried = Array.isArray(attempts) ? attempts.length : 0;
+  const parts = [];
+  if (tried > 0) {
+    const last = attempts[tried - 1]?.outcome;
+    parts.push(`attempt ${tried + 1} (${tried} earlier offer${tried === 1 ? '' : 's'} did not work${last ? `, last: ${last}` : ''})`);
+  }
+  if (budgetSec && budgetSec > 0) {
+    const left = Math.max(0, Math.round(budgetSec - elapsedSec));
+    parts.push(`${Math.floor(left / 60)}m ${String(left % 60).padStart(2, '0')}s of the ${Math.round(budgetSec / 60)}m launch budget left`);
+  }
+  return parts.length ? parts.join(', ') : null;
+}
+
+export function renderLiveBlock(chalk, { stageLine, elapsedSec, statusWord, spend, id, maxCost, launchNote }) {
   const spendLine = maxCost
     ? `        Estimated spend: ~$${spend.toFixed(2)} / $${maxCost.toFixed(2)}`
     : `        Estimated spend: ~$${spend.toFixed(2)}`;
   return [
     chalk.dim(`${stageLine} ${elapsedSec}s elapsed`),
     chalk.dim(`        Status: ${statusWord}`),
+    ...(launchNote ? [chalk.dim(`        Launch: ${launchNote}`)] : []),
     chalk.dim(spendLine),
     chalk.dim(`        Logs: badgr logs ${id}`),
     chalk.dim(`        Stop billing: badgr down ${id}`),

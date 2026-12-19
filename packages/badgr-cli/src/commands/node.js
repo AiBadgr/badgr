@@ -5,6 +5,9 @@ import { fileURLToPath } from 'url';
 import { execFileSync, spawn } from 'child_process';
 import { ensureLoggedInReady } from '../onboarding.js';
 import { connectNode, listNodes, inspectNode, disableNode, removeNode } from '../api.js';
+import { makeContext } from '../connect/context.js';
+import { ensureIdentity, findExistingNodes } from '../connect/device.js';
+import { connectDevice } from '../connect/index.js';
 import { detectGpus } from '../gpuDoctor/gpuInfo.js';
 
 /**
@@ -71,13 +74,16 @@ function python3Available() {
   }
 }
 
-function startWorker(config, node) {
-  const logDir = path.join(os.homedir(), '.badgr', 'logs');
+function startWorker(ctx, config, node, mounts) {
+  const logDir = path.join(ctx.home, '.badgr', 'logs');
   fs.mkdirSync(logDir, { recursive: true });
   const logPath = path.join(logDir, `node-${node.node_id}.log`);
   const workerArgs = [
     WORKER_SCRIPT, '--node-id', node.node_id, '--api-key', config.apiKey, '--base-url', config.baseUrl,
   ];
+  for (const mount of mounts) {
+    workerArgs.push('--mount', mount);
+  }
   // Header line makes it obvious in the log file which `connect` invocation
   // spawned this worker run (helpful when a node is connected more than
   // once, or the worker is restarted) without needing to inspect argv.
@@ -86,18 +92,32 @@ function startWorker(config, node) {
     `\n=== ${new Date().toISOString()} badgr node connect: spawning worker for ${node.node_id} (base_url=${config.baseUrl}) ===\n`,
   );
   const out = fs.openSync(logPath, 'a');
-  const child = spawn('python3', workerArgs, { detached: true, stdio: ['ignore', out, out] });
-  child.unref();
-  return { pid: child.pid, logPath };
+  try {
+    const child = spawn('python3', workerArgs, {
+      detached: true,
+      stdio: ['ignore', out, out],
+      env: { ...process.env, BADGR_CONNECT_DIR: ctx.dir },
+    });
+    child.unref();
+    return { pid: child.pid, logPath };
+  } finally {
+    fs.closeSync(out);
+  }
 }
 
 function detectHardware() {
   const gpuProbe = detectGpus();
   const primary = gpuProbe.gpus[0];
   return {
+    gpu_vendor: gpuProbe.vendor,
     gpu_model: primary ? primary.name : null,
     gpu_count: gpuProbe.gpus.length,
     vram_gb: primary ? primary.vramTotalGb : null,
+    // Feeds byo_preflight.run_preflight()'s required_gpu_architecture check
+    // (backend/byo_preflight.py) -- AMD reports a gfx#### string (e.g.
+    // "gfx1030"), NVIDIA reports its compute capability (e.g. "8.9"), both
+    // read straight off this machine's own GPU(s), never guessed.
+    gpu_architecture: primary ? primary.architecture : null,
     driver_version: gpuProbe.driverVersion,
     cuda_version: gpuProbe.cudaVersion,
     cpu_count: os.cpus().length,
@@ -108,63 +128,105 @@ function detectHardware() {
 }
 
 function parseFlags(args) {
-  const flags = {};
+  const flags = { mounts: [] };
   let i = 0;
   while (i < args.length) {
     if (args[i] === '--name') { flags.name = args[++i]; i++; continue; }
+    if (args[i] === '--mount') { flags.mounts.push(args[++i]); i++; continue; }
     i++;
   }
   return flags;
+}
+
+const MOUNT_RE = /^(\/[^:]+):(\/[^:]+)(:ro)?$/;
+
+function validateMounts(mounts, chalk) {
+  for (const spec of mounts) {
+    if (!MOUNT_RE.test(spec)) {
+      console.error(chalk.red(
+        `\n  ✗ Invalid --mount "${spec}": expected HOST:CONTAINER or HOST:CONTAINER:ro with absolute paths on both sides.\n`,
+      ));
+      return false;
+    }
+  }
+  return true;
 }
 
 function resolveNodeIdArg(config, args) {
   return args.find((a) => !a.startsWith('--'));
 }
 
-export async function nodeCommand(config, args, chalk) {
+export async function nodeCommand(config, args, chalk, ctx = makeContext()) {
   const sub = args[0];
   const rest = args.slice(1);
   config = await ensureLoggedInReady(config, chalk);
 
   if (sub === 'connect') {
     const flags = parseFlags(rest);
+    if (!validateMounts(flags.mounts, chalk)) {
+      process.exitCode = 1;
+      return;
+    }
+    const existingNodes = findExistingNodes(ctx);
+    const { identity } = ensureIdentity(ctx, existingNodes);
+    if (ctx.platform === 'darwin') {
+      const result = await connectDevice([], chalk, { ctx });
+      if (result) return;
+    }
     const hardware = detectHardware();
     console.log(chalk.dim(
-      `  Detected: gpu_count=${hardware.gpu_count} gpu_model=${hardware.gpu_model || 'none'} `
-      + `driver=${hardware.driver_version || 'none'} docker=${hardware.docker} platform=${hardware.platform}`,
+      `  Detected: vendor=${hardware.gpu_vendor || 'none'} gpu_count=${hardware.gpu_count} gpu_model=${hardware.gpu_model || 'none'} `
+      + `arch=${hardware.gpu_architecture || 'none'} driver=${hardware.driver_version || 'none'} `
+      + `docker=${hardware.docker} platform=${hardware.platform}`,
     ));
     if (!hardware.gpu_count) {
-      console.log(chalk.yellow('\n  No NVIDIA GPU detected (nvidia-smi not found or returned nothing).'));
-      console.log(chalk.dim('  BYO GPU currently supports Linux + NVIDIA only.\n'));
+      console.log(chalk.yellow('\n  No GPU detected (nvidia-smi and rocm-smi both not found or returned nothing).'));
+      console.log(chalk.dim('  BYO GPU currently supports Linux + NVIDIA or AMD/ROCm.\n'));
     }
     if (!hardware.docker) {
       console.log(chalk.yellow('  Docker was not detected — badgr-node needs Docker to run workloads.\n'));
     }
     let node;
     try {
-      node = await connectNode(config, { name: flags.name, hardware });
+      if (identity.node_id && !flags.name && flags.mounts.length === 0) {
+        try {
+          node = await inspectNode(config, identity.node_id);
+        } catch (err) {
+          if (err.httpStatus !== 404) throw err;
+        }
+      }
+      node ||= await connectNode(config, { name: flags.name, hardware });
     } catch (err) {
       console.error(chalk.red(`\n  ✗ Failed to connect node: ${err.message}\n`));
       process.exit(1);
     }
+    ensureIdentity(ctx, [], { node_id: node.node_id });
     console.log(chalk.green(`\n  ✓ Connected ${chalk.bold(node.name)} (${node.node_id})`));
     console.log(chalk.dim(`    ${hardware.gpu_count} × ${hardware.gpu_model || 'unknown GPU'} — private, not listed on the marketplace\n`));
 
     const hasPython3 = python3Available();
     if (!hardware.gpu_count || !hardware.docker || !hasPython3) {
       const missing = [
-        !hardware.gpu_count && 'GPU (nvidia-smi)',
+        !hardware.gpu_count && 'GPU (nvidia-smi/rocm-smi)',
         !hardware.docker && 'Docker',
         !hasPython3 && 'python3',
       ].filter(Boolean).join(', ');
       console.log(chalk.yellow(`  Not starting the worker automatically — missing: ${missing}.`));
       console.log(`  Once fixed, start it with:`);
-      console.log(chalk.cyan(`    python3 "${WORKER_SCRIPT}" --node-id ${node.node_id} --api-key <your-api-key>\n`));
+      const mountArgs = flags.mounts.map((m) => `--mount ${m}`).join(' ');
+      console.log(chalk.cyan(`    python3 "${WORKER_SCRIPT}" --node-id ${node.node_id} --api-key <your-api-key>${mountArgs ? ` ${mountArgs}` : ''}\n`));
       return;
     }
 
-    const { pid, logPath } = startWorker(config, node);
+    if (existingNodes.some((item) => item.node_id === node.node_id && item.running)) {
+      console.log('  Worker is already running.');
+      return;
+    }
+    const { pid, logPath } = startWorker(ctx, config, node, flags.mounts);
     console.log(`  Worker started (pid ${pid}) — this node is now receiving jobs.`);
+    if (flags.mounts.length) {
+      console.log(chalk.dim(`    Host mounts: ${flags.mounts.join(', ')}`));
+    }
     console.log(chalk.dim(`    Logs: ${logPath}\n`));
     return;
   }
@@ -178,7 +240,7 @@ export async function nodeCommand(config, args, chalk) {
       process.exit(1);
     }
     if (!nodes.length) {
-      console.log(chalk.dim('\n  No connected nodes. Run `badgr node connect` on a machine with an NVIDIA GPU.\n'));
+      console.log(chalk.dim('\n  No connected nodes. Run `badgr node connect` on a machine with an NVIDIA or AMD/ROCm GPU.\n'));
       return;
     }
     console.log(chalk.bold('\nMy GPUs\n'));
@@ -192,9 +254,9 @@ export async function nodeCommand(config, args, chalk) {
     return;
   }
 
-  if (sub === 'inspect') {
+  if (sub === 'inspect' || sub === 'status') {
     const nodeId = resolveNodeIdArg(config, rest);
-    if (!nodeId) { console.error(chalk.red('\n  Usage: badgr node inspect <node-id>\n')); process.exit(1); }
+    if (!nodeId) { console.error(chalk.red(`\n  Usage: badgr node ${sub} <node-id>\n`)); process.exit(1); }
     let node;
     try {
       node = await inspectNode(config, nodeId);
@@ -221,23 +283,24 @@ export async function nodeCommand(config, args, chalk) {
     return;
   }
 
-  if (sub === 'remove') {
+  if (sub === 'remove' || sub === 'disconnect') {
     const nodeId = resolveNodeIdArg(config, rest);
-    if (!nodeId) { console.error(chalk.red('\n  Usage: badgr node remove <node-id>\n')); process.exit(1); }
+    if (!nodeId) { console.error(chalk.red(`\n  Usage: badgr node ${sub} <node-id>\n`)); process.exit(1); }
     try {
       await removeNode(config, nodeId);
     } catch (err) {
       console.error(chalk.red(`\n  ✗ ${err.message}\n`));
       process.exit(1);
     }
-    console.log(chalk.green(`\n  ✓ Removed ${nodeId}\n`));
+    console.log(chalk.green(`\n  ✓ Disconnected ${nodeId}\n`));
     return;
   }
 
   console.log(chalk.bold('\nbadgr node — manage your own connected GPUs\n'));
-  console.log('  badgr node connect [--name <name>]   Connect this machine\'s GPU (private)');
+  console.log('  badgr node connect [--name <name>] [--mount HOST:CONTAINER[:ro] ...]');
+  console.log('                                        Connect this machine\'s GPU (private)');
   console.log('  badgr node list                      List your connected nodes');
-  console.log('  badgr node inspect <node-id>          Show one node\'s details');
+  console.log('  badgr node status <node-id>           Show one node\'s status/details (alias: inspect)');
   console.log('  badgr node disable <node-id>          Stop a node from receiving new jobs');
-  console.log('  badgr node remove <node-id>            Disconnect and forget a node\n');
+  console.log('  badgr node disconnect <node-id>        Disconnect and forget a node (alias: remove)\n');
 }
