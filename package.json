@@ -2,7 +2,10 @@
   "name": "badgr-public",
   "private": true,
   "license": "Apache-2.0",
-  "description": "Public source for the Badgr CLI and Badgr Local. npm workspaces root.",
+  "description": "Badgr Local: free open-source local AI with an OpenAI-compatible API, built-in skills and a private control panel. Includes the badgr CLI.",
+  "homepage": "https://aibadgr.com",
+  "repository": { "type": "git", "url": "https://github.com/AiBadgr/badgr.git" },
+  "keywords": ["local-ai", "local-llm", "ollama", "llama.cpp", "openai-compatible", "ai-agents", "self-hosted", "privacy", "open-webui", "mcp", "gpu"],
   "workspaces": [
     "packages/badgr-cli",
     "packages/badgr-local",

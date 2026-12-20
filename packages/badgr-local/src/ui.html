@@ -1258,6 +1258,9 @@
     nodes.push(h('section', { class: 'card', id: 'connect-apps' }, h('h2', { class: 'cap' }, 'Connect an app'),
       h('div', { class: 'tiles' }, appTile('open-webui'), appTile('openclaw'), appTile('api')),
       h('details', { id: 'more-apps', style: 'margin-top:0.7rem' }, h('summary', null, 'More apps'), h('div', { class: 'tiles', style: 'margin-top:0.6rem' }, appTile('other')))));
+    nodes.push(h('section', { class: 'card', id: 'earn-gpu' }, h('h2', { class: 'cap' }, 'Earn with your GPU'),
+      h('p', { class: 'sub' }, 'Have spare GPU time? Connect compatible hardware to Badgr and earn.'),
+      h('a', { class: 'act quiet', id: 'earn-gpu-link', href: 'https://aibadgr.com/supply', target: '_blank', rel: 'noopener' }, 'Earn with your GPU')));
     var f = machineFacts(o);
     nodes.push(h('div', { class: 'pg-foot', id: 'overview-foot' }, h('span', null, h('span', { class: 'dot' }), 'Local'), h('span', null, 'RAM ', h('b', null, f.ram)), h('span', null, 'GPU: ', h('b', null, f.gpu)), h('span', null, 'Local cost ', h('b', null, '$0'))));
     return nodes;

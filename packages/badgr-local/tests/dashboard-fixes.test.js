@@ -88,6 +88,7 @@ describe('server counts same-named clients separately', () => {
     expect(html).toContain('Become a compute provider');
     expect(html).toContain('https://aibadgr.com/supply');
     expect(html).toContain('Backup inference');
+    expect(html).toContain('id: \'earn-gpu-link\', href: \'https://aibadgr.com/supply\''); // the Overview page links to earning with your GPU
     const overview = html.slice(html.indexOf('function renderOverview'), html.indexOf('function fillByo'));
     expect(overview).not.toContain('/api/byo');
     expect(overview).not.toContain('Connect this machine to Badgr (BYO GPU)');
