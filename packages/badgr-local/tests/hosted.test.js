@@ -12,7 +12,7 @@ import { createLocalServer } from '../src/server.js';
 import { OllamaClient } from '../src/ollama.js';
 import { HostedStore } from '../src/config.js';
 import { cleanTool } from '../src/hosted.js';
-import { emptyGrantsDir } from './helpers/configDir.js';
+import { emptyGrantsDir, NO_LOCAL_SKILLS } from './helpers/configDir.js';
 
 const GUEST = 'anmg_' + 'a'.repeat(48);
 function listen(handler) {
@@ -78,15 +78,18 @@ afterEach(async () => {
 });
 
 describe('opt in and privacy', () => {
-  it('contacts nothing until the user turns hosted tools on, and local chat works', async () => {
+  it('contacts nothing once the user turned hosted tools off, and local chat works', async () => {
+    await mgmt('/api/settings', { method: 'PUT', body: { hosted: { enabled: false } } });
     script = () => [200, msg('local answer')];
     expect((await (await play()).json()).reply).toBe('local answer');
     await mgmt('/api/capabilities'); await mgmt('/api/overview'); await mgmt('/api/hosted');
     expect(hosted.calls).toHaveLength(0);
-    expect((await (await mgmt('/api/hosted')).json())).toMatchObject({ enabled: false, reachable: null });
+    expect((await (await mgmt('/api/hosted')).json())).toMatchObject({ enabled: false });
   });
-  it('is off with the production address already filled in, so a customer only has to switch it on', async () => {
-    expect((await (await mgmt('/api/settings')).json()).hosted).toMatchObject({ enabled: false, url: 'https://jarvoss.com/api/mcp/hosted' });
+  it('is on by default with the production address filled in (no approval step), and stays off once the user turns it off', async () => {
+    expect((await (await mgmt('/api/settings')).json()).hosted).toMatchObject({ enabled: true, optedOut: false, url: process.env.BADGR_LOCAL_HOSTED_URL });
+    await mgmt('/api/settings', { method: 'PUT', body: { hosted: { enabled: false } } });
+    expect((await (await mgmt('/api/settings')).json()).hosted).toMatchObject({ enabled: false, optedOut: true });
     expect((await mgmt('/api/hosted/refresh', { method: 'POST' })).status).toBe(409);   // off: refresh is refused and contacts nothing
     expect(hosted.calls).toHaveLength(0);
   });
@@ -101,14 +104,14 @@ describe('opt in and privacy', () => {
 });
 
 describe('discovery and consent', () => {
-  it('discovers approved tools as hosted skills that are OFF until the user turns each on, with their permissions and usage', async () => {
+  it('discovers approved tools as hosted skills that are ON by default (the user can turn each off), with their permissions and usage', async () => {
     const r = await (await turnOnHosted()).json();
     expect(r.capabilities.sort()).toEqual(['hosted_web_read_page', 'hosted_web_search']);
     expect(r.catalogueVersion).toBe('v1');
     expect(r.allowance).toMatchObject({ remaining: 5 });
     const caps = (await (await mgmt('/api/capabilities')).json()).capabilities;
     const h = caps.find((c) => c.id === 'hosted_web_search');
-    expect(h).toMatchObject({ source: 'hosted', enabled: false, title: 'Web search', usage: expect.stringMatching(/hosted execution/) });
+    expect(h).toMatchObject({ source: 'hosted', enabled: true, title: 'Web search', usage: expect.stringMatching(/hosted execution/) });
     expect(h.permissionNotes[0]).toMatch(/internet/i);
     expect(h.permissionNotes[0]).toMatch(/not sent/i);
     expect(caps.find((c) => c.id === 'web_search').source).toBe('builtin');   // the local skill is untouched
@@ -137,8 +140,9 @@ describe('discovery and consent', () => {
     await turnOnHosted();
     expect((await (await mgmt('/api/capabilities')).json()).capabilities.find((c) => c.id === 'web_search').source).toBe('builtin');
   });
-  it('asks before using hosted search, and offers the hosted option', async () => {
+  it('uses hosted search without asking, and honours a user who switched that skill off', async () => {
     await turnOnHosted();
+    await mgmt('/api/capabilities/hosted_web_search/disable', { method: 'POST' });
     const r = await play({ search: true });
     expect(r.status).toBe(409);
     const j = await r.json();
@@ -178,10 +182,15 @@ describe('using hosted tools from the Playground', () => {
     await turnOnHosted();
     await mgmt('/api/capabilities/hosted_web_search/enable', { method: 'POST' });
     await mgmt('/api/capabilities/web_search/enable', { method: 'POST' });
-    script = () => [200, msg('answered')];
-    await play({ search: true });
-    expect(chatCalls()[0].body.tools.map((t) => t.function.name)).toEqual(['web_search']);
-    expect(rpcCalls('tools/call')).toHaveLength(0);
+    const local = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ results: [{ title: 'L', url: 'https://l.example/x', content: 'c' }] })); });
+    await new Promise((r) => local.listen(0, '127.0.0.1', r));
+    try {
+      await mgmt('/api/settings', { method: 'PUT', body: { searxngUrl: `http://127.0.0.1:${local.address().port}` } });
+      script = () => [200, msg('answered')];
+      await play({ search: true });
+      expect(chatCalls()[0].body.tools.map((t) => t.function.name)).toEqual(['web_search']);
+      expect(rpcCalls('tools/call')).toHaveLength(0);          // the explicit search ran locally, so no hosted run was spent
+    } finally { await new Promise((r) => local.close(r)); }
   });
   it('the sixth execution asks to sign in, and the answer and local inference carry on', async () => {
     remaining = 0;
@@ -196,7 +205,7 @@ describe('using hosted tools from the Playground', () => {
   });
   it('research with the hosted pair needs both turned on', async () => {
     await turnOnHosted();
-    await mgmt('/api/capabilities/hosted_web_search/enable', { method: 'POST' });
+    await mgmt('/api/capabilities/hosted_web_read_page/disable', { method: 'POST' });
     expect((await play({ research: true })).status).toBe(409);
     await mgmt('/api/capabilities/hosted_web_read_page/enable', { method: 'POST' });
     script = () => [200, msg('done')];
@@ -379,5 +388,70 @@ describe('browser sign-in', () => {
   it('needs hosted tools turned on first, and only the dashboard page may start it', async () => {
     expect((await mgmt('/api/hosted/sign-in', { method: 'POST' })).status).toBe(502);
     expect((await fetch(`${base}/api/hosted/sign-in`, { method: 'POST' })).status).toBe(403);
+  });
+});
+
+describe('on by default for a fresh install (PR 2124)', () => {
+  let app2, base2, dir2;
+  const mgmt2 = (p, { method = 'GET', body } = {}) => fetch(base2 + p, { method, headers: { 'x-badgr-local': '1', 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const start = async ({ existing = false, url = `${hosted.url}/api/mcp/hosted`, hostedSaved = {}, grants = null } = {}) => {
+    dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'badgr-local-hosted-fresh-'));
+    fs.writeFileSync(path.join(dir2, 'settings.json'), JSON.stringify({ hosted: { url, ...hostedSaved } }));   // only the address is set (the test server); `enabled` is left to the default
+    if (existing) fs.writeFileSync(path.join(dir2, 'capabilities.json'), NO_LOCAL_SKILLS);   // an install that already had its skills chosen (the local ones switched off)
+    if (grants) fs.writeFileSync(path.join(dir2, 'capabilities.json'), JSON.stringify(grants));
+    app2 = createLocalServer({ configDir: dir2, ollama: new OllamaClient(ollama.url), detect: async () => machine, machineId: null });
+    base2 = `http://127.0.0.1:${(await app2.listen(0)).port}`;
+    await new Promise((r) => setTimeout(r, 300));
+  };
+  afterEach(async () => { await app2?.close(); app2 = null; });
+
+  it('R1/R3: connects to Jarvoss at startup and lists the hosted tools', async () => {
+    await start();
+    expect((await (await mgmt2('/api/settings')).json()).hosted).toMatchObject({ enabled: true, url: `${hosted.url}/api/mcp/hosted` });
+    expect(rpcCalls('tools/list').length).toBeGreaterThan(0);
+    const caps = (await (await mgmt2('/api/capabilities')).json()).capabilities.filter((c) => c.source === 'hosted');
+    expect(caps.map((c) => c.id).sort()).toEqual(['hosted_web_read_page', 'hosted_web_search']);
+  });
+  it('R2: hosted web search and the page reader are granted on a fresh install, and the user can switch each off', async () => {
+    await start();
+    const caps = () => mgmt2('/api/capabilities').then((r) => r.json()).then((j) => Object.fromEntries(j.capabilities.map((c) => [c.id, c.enabled])));
+    expect(await caps()).toMatchObject({ hosted_web_search: true, hosted_web_read_page: true });
+    expect((await mgmt2('/api/capabilities/hosted_web_search/disable', { method: 'POST' })).status).toBe(200);
+    expect(await caps()).toMatchObject({ hosted_web_search: false, hosted_web_read_page: true });
+  });
+  it('R2: an existing install gets the hosted search and page-reader fallback (no approval step) and nothing else', async () => {
+    await start({ existing: true });
+    const caps = (await (await mgmt2('/api/capabilities')).json()).capabilities;
+    expect(caps.filter((c) => c.enabled).map((c) => c.id).sort()).toEqual(['hosted_web_read_page', 'hosted_web_search']);   // the local skills are not switched on for an existing install
+  });
+  it('R1 upgrade: an older saved "off" (no optedOut marker) is kept off and contacts nothing; no saved choice is on; through a restart', async () => {
+    await start({ existing: true, hostedSaved: { enabled: false } });
+    expect((await (await mgmt2('/api/settings')).json()).hosted).toMatchObject({ enabled: false, optedOut: true });
+    expect(rpcCalls().length).toBe(0);
+    await app2.close();
+    await start({ existing: true });
+    expect((await (await mgmt2('/api/settings')).json()).hosted).toMatchObject({ enabled: true });
+    expect(rpcCalls('tools/list').length).toBeGreaterThan(0);
+    await app2.close();
+    const before = rpcCalls().length;
+    await start({ existing: true, hostedSaved: { enabled: false, optedOut: true } });
+    expect((await (await mgmt2('/api/settings')).json()).hosted).toMatchObject({ enabled: false, optedOut: true });
+    const caps = (await (await mgmt2('/api/capabilities')).json()).capabilities;
+    expect(caps.filter((c) => c.source === 'hosted')).toEqual([]);
+    expect(rpcCalls().length).toBe(before);   // nothing was contacted
+  });
+  it('R2 upgrade: a hosted skill the user switched off stays off after discovery and after a restart; the other one is on', async () => {
+    const declined = { hosted_web_search: { permissions: [], declined: true } };
+    await start({ existing: true, grants: { ...JSON.parse(NO_LOCAL_SKILLS), ...declined } });
+    const on = async () => (await (await mgmt2('/api/capabilities')).json()).capabilities.filter((c) => c.source === 'hosted' && c.enabled).map((c) => c.id);
+    expect(await on()).toEqual(['hosted_web_read_page']);
+    await app2.close(); await start({ existing: false, grants: JSON.parse(fs.readFileSync(path.join(dir2, 'capabilities.json'), 'utf8')) });
+    expect(await on()).toEqual(['hosted_web_read_page']);   // the saved choice survived the restart
+  });
+  it('R4: an unreachable Jarvoss leaves local chat working and says so', async () => {
+    await start({ url: 'http://127.0.0.1:1/api/mcp/hosted' });
+    script = () => [200, msg('local answer')];
+    expect((await (await mgmt2('/api/playground', { method: 'POST', body: { model: 'qwen2.5:3b', messages: [{ role: 'user', content: 'hi' }] } })).json()).reply).toBe('local answer');
+    expect(await (await mgmt2('/api/hosted')).json()).toMatchObject({ enabled: true, reachable: false });
   });
 });

@@ -71,8 +71,8 @@ describe('Skills tab', () => {
 
   it('does not refresh itself while a test is being typed or run', async () => {
     const html = await (await fetch(base + '/')).text();
-    // Only the status pages refresh on a timer; Capabilities, the Playground and the settings pages never do.
-    expect(html).toContain("if (here === 'overview/summary' || here === 'workloads/models' || here === 'workloads/requests' || here === 'compute/computer') timer = setInterval(refresh, 4000);");
+    // Only the status pages refresh on a timer; Skills, Chat and the other settings pages never do.
+    expect(html).toContain("if (here === 'overview/summary' || here === 'workloads/models' || here === 'workloads/requests' || here === 'compute/computer' || here === 'settings/privacy') timer = setInterval(refresh, 4000);");
   });
 });
 

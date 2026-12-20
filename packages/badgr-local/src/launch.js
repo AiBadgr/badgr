@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createLocalServer } from './server.js';
+import { ManagedSearxng, managedSearxngEnabled } from './searxngManager.js';
 import { OllamaClient, OllamaError, isValidModelName, resolveOllamaBase, estimateMemoryBytes } from './ollama.js';
 import { detectMachine } from './machine.js';
 import { SettingsStore, defaultConfigDir } from './config.js';
@@ -158,18 +159,17 @@ async function prepareLlama({ engine, name, configDir, detect, registryFetch, sa
   return wanted;
 }
 
-/** Offers hosted web search and page reading once, with a plain statement of what is sent. Only an explicit yes turns them on. */
-async function offerHostedTools({ base, mgmt, confirm, say }) {
-  const settings = await (await mgmt('/api/settings')).json();
-  if (settings.hosted?.enabled || settings.searxngUrl) return;   // already chosen, or the user's own SearXNG is used
-  if (!confirm) { say('  Web search: off. Turn on "Badgr hosted tools" in Capabilities to let the model search the web.'); return; }
-  const yes = await confirm('Let the model search the web and read pages through Badgr hosted tools? Only the words it searches for and page addresses are sent. Your messages, files and the model stay on this computer. A few free runs are included, then you sign in. You can turn this off any time.');
-  if (!yes) { say('  Web search: off. You can turn it on later in Capabilities.'); return; }
-  await mgmt('/api/settings', { method: 'PUT', body: JSON.stringify({ hosted: { enabled: true } }) });
-  const r = await (await mgmt('/api/hosted/refresh', { method: 'POST' })).json().catch(() => null);
-  const ids = (r?.capabilities ?? []).filter((id) => id === 'hosted_web_search' || id === 'hosted_web_read_page');
-  for (const id of ids) await mgmt(`/api/capabilities/${id}/enable`, { method: 'POST' });
-  say(ids.length ? `  Web search and page reading are on (${ids.length} hosted tool${ids.length > 1 ? 's' : ''}).` : '  The hosted tools could not be reached now. Local use is not affected; try "Check for tools" in Capabilities.');
+/**
+ * Web search works without setup: the private SearXNG Badgr Local installs and runs itself, then built-in search, then Jarvoss hosted
+ * search as the backup. Nothing is asked: this only reports what the health check found.
+ */
+async function reportSearch({ base, say, fetchImpl }) {
+  // Say what the health check found, not what is merely configured: a provider that does not answer is reported as such.
+  const status = await fetchImpl(`${base}/api/search/check`, { method: 'POST', headers: { 'x-badgr-local': '1', 'content-type': 'application/json' }, signal: AbortSignal.timeout(30000) }).then((r) => r.json()).catch(() => null);
+  if (!status?.line) say('  Web search: could not be checked right now.');
+  else if (status.line.tone === 'ok') say(`  Web search: ${status.line.text.replace(/^Search is ready: /, 'on, ')} Search words go to ${status.line.active === 'searxng' ? 'the search engine on this computer' : status.line.active === 'builtin' ? (status.builtinHost || 'the built-in search site') : 'Jarvoss'}.`);
+  else say(`  Web search: ${status.line.text}`);
+  if (status?.searxng?.message && status.searxng.phase !== 'ready') say(`  Private search engine: ${status.searxng.message}`);
 }
 
 export async function launchModel({
@@ -237,7 +237,7 @@ export async function launchModel({
     }
   }
   else {
-    app = createServer({ configDir, ollama, detect });
+    app = createServer({ configDir, ollama, detect, searxng: managedSearxngEnabled() ? new ManagedSearxng({ dir: configDir }) : null });
     try { await app.listen(listenPort); } catch (e) { throw new LaunchError('gateway_failed', `Badgr Local could not start on port ${listenPort}: ${e.code ?? e.message}.`); }
   }
 
@@ -260,7 +260,7 @@ export async function launchModel({
   else say('  API key: use one from Settings in the control panel.');
   say('  Connect Open WebUI, OpenClaw or any OpenAI-compatible app with that address and key. They are optional.');
 
-  await offerHostedTools({ base, mgmt, confirm, say }).catch(() => say('  Web search: not changed.'));
+  await reportSearch({ base, say, fetchImpl }).catch(() => say('  Web search: could not be checked right now.'));
 
   if (openUrl && !headless) { try { await openUrl(base); } catch { /* the address is printed above */ } }
   return { url: base, apiBase: `${base}/v1`, key, reused: Boolean(found), app };

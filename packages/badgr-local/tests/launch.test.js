@@ -218,3 +218,36 @@ describe('detectExistingOllama', () => {
     expect(start).toHaveBeenCalledOnce();
   });
 });
+
+describe('web search wording after a launch reflects the real health check', () => {
+  const PAGE = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2F">A</a>';
+  let page; let saved;
+  const serve = async (status = 200) => { page = http.createServer((q, r) => { r.writeHead(status, { 'content-type': 'text/html' }); r.end(status === 200 ? PAGE : 'down'); }); await new Promise((r) => page.listen(0, '127.0.0.1', r)); process.env.BADGR_LOCAL_BUILTIN_SEARCH_URL = `http://127.0.0.1:${page.address().port}/html/`; };
+  beforeEach(() => { saved = process.env.BADGR_LOCAL_BUILTIN_SEARCH_URL; state.installed = ['qwen3:8b']; });
+  afterEach(async () => { process.env.BADGR_LOCAL_BUILTIN_SEARCH_URL = saved; await new Promise((r) => (page ? page.close(r) : r())); page = null; });
+
+  it('available: says search is on through built-in search and asks nothing about the Jarvoss backup, which is on by default', async () => {
+    await serve();
+    const asked = [];
+    const r = await run({ confirm: async (q) => { asked.push(q); return false; } });
+    const text = r.lines.join('\n');
+    expect(text).toMatch(/Web search: on, using built-in search/);
+    expect(text).toMatch(/Search words go to 127\.0\.0\.1/);
+    expect(asked.filter((q) => /Jarvoss/.test(q))).toEqual([]);   // no approval step for the fallback
+    const s = await (await fetch(`http://127.0.0.1:${freePort}/api/settings`, { headers: { 'x-badgr-local': '1' } })).json();
+    expect(s.hosted.enabled).toBe(true);
+  });
+  it('unavailable: never says search is on when no provider answers, and gives the reason', async () => {
+    await serve(503);
+    const text = (await run({ confirm: async () => false })).lines.join('\n');
+    expect(text).toMatch(/Web search: Search is not working: built-in search: Built-in search answered with HTTP 503/);
+    expect(text).not.toMatch(/Web search: on/);
+  });
+  it('fallback: an own search server that is down falls to built-in search, and the message names the one that works', async () => {
+    await serve();
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ searxngUrl: 'http://127.0.0.1:1', hosted: { enabled: false } }));
+    const text = (await run({ confirm: null, yes: true })).lines.join('\n');
+    expect(text).toMatch(/Web search: on, using built-in search/);
+    expect(text).not.toMatch(/Jarvoss hosted search is off/);
+  });
+});

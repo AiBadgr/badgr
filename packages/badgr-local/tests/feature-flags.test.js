@@ -26,11 +26,11 @@ describe('1. a fresh install shows only local AI', () => {
     for (const on of ['localInference', 'hfDiscovery', 'playground', 'aiApi', 'skills', 'requestMonitoring', 'hardwareInfo']) expect(f[on]).toBe(true);
     for (const off of ['cloudBackup', 'computeDashboard', 'byoGpu', 'supplierCompute', 'deviceProtection', 'remoteWorkloads', 'cloudBilling']) expect(f[off]).toBe(false);
   });
-  it('the page carries one navigation of three local tabs and no Compute tab by default', async () => {
+  it('the page carries one navigation of five local tabs and no Compute tab by default', async () => {
     await boot();
     const html = await (await fetch(base + '/')).text();
     const tabs = [...html.matchAll(/<button role="tab" id="tab-([a-z-]+)"/g)].map((m) => m[1]);
-    expect(tabs).toEqual(['playground', 'models', 'settings', 'compute']);   // compute is built hidden and shown only by its flag
+    expect(tabs).toEqual(['overview', 'models', 'skills', 'chat', 'settings', 'compute']);   // compute is built hidden and shown only by its flag
     expect(html).toMatch(/id="tab-compute"[^>]*hidden/);
   });
 });

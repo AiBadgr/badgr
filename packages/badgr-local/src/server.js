@@ -19,10 +19,13 @@ import { ClientStore, SettingsStore, GrantStore, BackupKeyStore, HostedStore, LO
 import { HostedClient, hostedCapability } from './hosted.js';
 import { CapabilityRegistry, KNOWN_PERMISSIONS } from './capabilities.js';
 import { createHttp } from './guardedHttp.js';
-import { webSearch } from './builtin/webSearch.js';
+import { webSearch, searxngSearch } from './builtin/webSearch.js';
+import { builtinSearch, DEFAULT_BUILTIN_SEARCH_URL } from './builtin/builtinSearch.js';
+import { ManagedSearxng, managedSearxngEnabled } from './searxngManager.js';
+import { searchPlan, SearchHealth, describe as describeSearch, HOSTED_SEARCH_ID } from './searchChain.js';
 import { webReader } from './builtin/webReader.js';
 import { SpendLedger, TooEarly, BACKUP_MODEL, fallbackMissing } from './fallback.js';
-import { createChatRunner, wantsRetrieval } from './chat.js';
+import { createChatRunner, wantsRetrieval, evidenceGuard } from './chat.js';
 import { loadIsolated, extensionIsolation } from './extensionHost.js';
 import { memoryBudget, planModel, listVariants, tagSize, RegistryError } from './modelVariants.js';
 import { isHfModel, listHfVariants, hfVariantSize, HfError, LARGE_DOWNLOAD_BYTES } from './hfModels.js';
@@ -33,6 +36,12 @@ import { runtimeStatus } from './runtimeStatus.js';
 import { recommendModels } from './recommend.js';
 import { createSetup } from './setup.js';
 import { byoEligibility, connectNode, disconnectNode } from './byo.js';
+import { LOCAL_SKILLS } from './builtin/local/skills.js';
+import { Workspace } from './builtin/local/workspace.js';
+import { createSandbox } from './builtin/local/sandbox.js';
+import { createProc } from './builtin/local/proc.js';
+import { localServices, usageReport } from './builtin/local/services.js';
+import { fitPlaygroundHistory, historyLimitsFor } from './playgroundHistory.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // management path -> the feature that must be on (see FEATURE_DEFAULTS in config.js)
@@ -128,6 +137,12 @@ export function createLocalServer({
   registryFetch = globalThis.fetch,
   hostedFetch = globalThis.fetch,
   playgroundDeadlineMs = 300000,
+  builtinSearchUrl = process.env.BADGR_LOCAL_BUILTIN_SEARCH_URL ?? DEFAULT_BUILTIN_SEARCH_URL,   // the zero-install search tier; '' turns it off
+  searchHealthOnStart = true,
+  programDirs = null,   // tests only: where the offline helper programs (pdftotext, tesseract, speech) are looked for instead of PATH
+  // The search engine Badgr Local installs and runs itself. On for the real launch; tests and embedders pass an instance (or false).
+  managedSearch = autoStart,   // the private search engine runs whenever the panel does, with either runtime; off in tests unless asked for
+  searxng = managedSearch && managedSearxngEnabled() ? new ManagedSearxng({ dir: configDir }) : null,
   machineId,
   byo = { eligibility: byoEligibility, connect: connectNode, disconnect: disconnectNode },
   now = () => Date.now(),
@@ -139,13 +154,60 @@ export function createLocalServer({
   const log = new RequestLog({ max: settings.get().maxLogEntries, enabled: settings.get().logRequests, now });
   const uiHtml = fs.readFileSync(path.join(HERE, 'ui.html'), 'utf8');
   const logoPng = fs.readFileSync(path.join(HERE, 'logo.png'));
-  const grants = new GrantStore(configDir, { web_search: webSearch.permissions, web_read_page: webReader.permissions });   // on for a new install; the user can turn them off
+  const markdownJs = fs.readFileSync(path.join(HERE, 'public', 'markdown.js'));
+  const hadGrantsFile = fs.existsSync(path.join(configDir, 'capabilities.json'));
+  const grants = new GrantStore(configDir, { web_search: webSearch.permissions, web_read_page: webReader.permissions, ...Object.fromEntries(LOCAL_SKILLS.map((c) => [c.id, c.permissions])) });   // on for a new install; the user can turn them off
+  // The local skills are on by default for an existing install too, except any the user switched off themselves (recorded as declined, so this never turns it back on).
+  if (hadGrantsFile) for (const c of LOCAL_SKILLS) grants.enableByDefault(c.id, c.permissions);
+  // Page reading is on by default, like search: an install from before that default gets it too, unless the user switched it off themselves.
+  if (hadGrantsFile && settings.get().pageReaderPrompt !== 'declined' && grants.isEnabled('web_search')) grants.enableByDefault('web_read_page', webReader.permissions);
   const backupKey = new BackupKeyStore(configDir);
   const ledger = new SpendLedger(configDir, now);
   const loadTimesMs = new Map(); // model -> last load time Ollama reported for a load started here
   const registry = new CapabilityRegistry();
   registry.register(webSearch);
   registry.register(webReader);
+  // The local skills: one chosen folder, an offline sandbox for code, offline helper programs, and the local model. See builtin/local.
+  const workspace = new Workspace({ folder: () => settings.get().workspaceFolder, defaultDir: path.join(configDir, 'workspace') });
+  const firstFile = (dir, re) => { try { return fs.readdirSync(dir).filter((f) => re.test(f)).sort().map((f) => path.join(dir, f))[0] ?? null; } catch { return null; } };
+  const proc = createProc({
+    pathDirs: programDirs,
+    whisperModel: () => process.env.BADGR_WHISPER_MODEL || firstFile(path.join(configDir, 'models', 'whisper'), /\.bin$/i),
+    piperVoice: () => process.env.BADGR_PIPER_VOICE || firstFile(path.join(configDir, 'models', 'piper'), /\.onnx$/i),
+  });
+  const sandbox = createSandbox();
+  for (const skill of LOCAL_SKILLS) registry.register(skill);
+  const visionDescribe = async ({ bytes, mime, prompt }) => {
+    let model = settings.get().lastWorkingModel;
+    try { const l = await ollama.loadedModels(); if (l?.[0]?.name) model = l[0].name; } catch { /* the remembered model is used */ }
+    if (!model) return { ok: false, code: 'no_model', message: 'No local model is loaded. Open Chat and load a model first.' };
+    const noVision = { ok: false, code: 'model_no_vision', message: `${model} cannot look at images. Load a model that accepts images (for example a Qwen2.5-VL or LLaVA model) and try again.` };
+    if (ollama.runtime !== 'llama.cpp') {
+      const info = await ollama.request('/api/show', { method: 'POST', body: { model } }).catch(() => null);
+      if (Array.isArray(info?.capabilities) && !info.capabilities.includes('vision')) return noVision;
+    }
+    try {
+      const r = await ollama.request('/v1/chat/completions', { method: 'POST', timeoutMs: 180000, body: { model, stream: false, max_tokens: 600, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: `data:${mime};base64,${bytes.toString('base64')}` } }] }] } });
+      const text = r?.choices?.[0]?.message?.content;
+      return typeof text === 'string' && text.trim() ? { ok: true, text: text.trim().slice(0, 6000), model } : { ok: false, code: 'empty_answer', message: 'The model did not answer.' };
+    } catch (e) {
+      return /image|mmproj|multimodal|vision/i.test(String(e?.message)) ? noVision : { ok: false, code: 'model_unreachable', message: 'The local model could not be reached.' };
+    }
+  };
+  // What each local skill needs on this computer, shown next to its switch so "Ready" is never claimed for one that cannot work.
+  let readiness = {};
+  const refreshReadiness = async () => {
+    const sb = await sandbox.available();
+    const sqlite = await import('node:sqlite').then(() => true, () => false);
+    const need = (okay, note, alwaysShow = false) => ({ ready: okay, ...(note && (!okay || alwaysShow) ? { setupNote: note } : {}) });
+    readiness = {
+      run_code: need(sb.ok, sb.ok ? '' : sb.reason),
+      read_document: need(Boolean(proc.find('pdftotext') || (proc.find('pdftoppm') && proc.find('tesseract'))), proc.find('pdftotext') ? 'Scanned pages need Tesseract (OCR) as well; PDFs with text work now.' : 'Needs pdftotext (poppler-utils) and, for scans, Tesseract.', Boolean(proc.find('pdftotext')) && !(proc.find('tesseract') && proc.find('pdftoppm'))),
+      speech_to_text: need(Boolean(proc.find('whisper') && proc.whisperModel()), 'Needs whisper.cpp and a Whisper model file in the models/whisper folder.'),
+      text_to_speech: need(Boolean((proc.find('piper') && proc.piperVoice()) || proc.find('espeak') || proc.find('say')), 'Needs an offline voice: espeak-ng, Piper with a voice, or macOS say.'),
+      query_database: need(sqlite, 'Needs Node.js 22.5 or newer.'),
+    };
+  };
   // Optional hosted tools. Nothing here contacts the hosted service until the user turns it on, and local use never waits on it.
   const hostedStore = new HostedStore(configDir, { machineId });
   const hosted = new HostedClient({ store: hostedStore, settings, fetchImpl: hostedFetch, now });
@@ -169,6 +231,7 @@ export function createLocalServer({
         registry.unregister(t.id);
         try { registry.register(hostedCapability(t, { maxCallsPerTask: () => settings.get().hosted.maxCallsPerTask }), { source: 'hosted' }); } catch { continue; }
         hostedMeta.set(t.id, t); keep.add(t.id);
+        if (t.id === HOSTED_SEARCH_ID || t.id === 'hosted_web_read_page') grants.enableByDefault(t.id, registry.get(t.id).permissions);   // the fallback needs no approval; a skill the user switched off stays off
       }
       for (const c of registry.list()) if (c.source === 'hosted' && !keep.has(c.id)) { registry.unregister(c.id); hostedMeta.delete(c.id); }
       return { ok: true, tools: keep.size };
@@ -179,6 +242,8 @@ export function createLocalServer({
   const refreshHostedInBackground = () => { if (hostedIsStale() && now() - lastHostedAttempt > 60000) { lastHostedAttempt = now(); syncHosted().catch(() => {}); } };
   const hostedIsStale = () => hosted.configured && (hostedMeta.size === 0 || hosted.state.discoveredAt === null || now() - hosted.state.discoveredAt > HOSTED_STALE_MS);
   if (hosted.configured) syncHosted().catch(() => {});
+  /** Installs (first launch) or checks and starts (every later launch) the private search engine, then re-tests search. Never waited for. */
+  const startSearxng = () => { if (searxng) searxng.ensure().then(() => searchHealth.check()).catch(() => {}); };
   // Extensions are off by default and never imported here: each runs in a restricted child process.
   // They are refused, with the reason shown, wherever the operating system cannot cut them off from the network.
   let isolationState = null;
@@ -188,14 +253,44 @@ export function createLocalServer({
     : Promise.resolve();
 
   // What a capability may reach is decided here, from the user's settings, never by the capability itself.
+  // The search server in use: the address the user set, else the one Badgr Local runs on this computer (empty until it answers).
+  const searxngBase = () => settings.get().searxngUrl || searxng?.url || '';
   const contextFor = (id, run) => {
     const policy = () => {
       const s = settings.get();
-      if (id === 'web_search') return { hosts: [hostOf(s.searxngUrl)], allowPrivate: true };
+      if (id === 'web_search') return { hosts: [hostOf(searxngBase()), hostOf(builtinSearchUrl)].filter(Boolean), allowPrivate: true };
       const fromSearch = id === 'web_read_page' ? [...run.sourceUrls, ...(run.userUrls ?? [])].map(hostOf) : [];
       return { hosts: [...(s.capabilityHosts[id] ?? []), ...fromSearch], allowPrivate: false };
     };
-    return { services: { http: createHttp(policy), hosted: { call: (name, args) => hosted.call(name, args) } }, config: id === 'web_search' ? { searxngUrl: settings.get().searxngUrl } : {} };
+    const local = LOCAL_SKILLS.some((c) => c.id === id)
+      ? localServices({ workspace, proc, sandbox, visionDescribe, usage: (scope) => usageReport({ log, hosted, scope }), canWrite: registry.get(id)?.permissions.includes('files:write') })
+      : {};
+    return { services: { http: createHttp(policy), hosted: { call: (name, args) => hosted.call(name, args) }, ...local }, config: id === 'web_search' ? { searxngUrl: searxngBase(), builtinSearchUrl } : {} };
+  };
+  // One search chain: own SearXNG -> built-in -> Jarvoss (only once approved). Probes send a fixed phrase, never user text.
+  const plan = () => searchPlan({ settings, registry, grants, hosted, searxng });
+  const searchHealth = new SearchHealth({
+    plan,
+    probe: async (tier) => {
+      const http = createHttp(() => ({ hosts: [hostOf(searxngBase()), hostOf(builtinSearchUrl)].filter(Boolean), allowPrivate: true }), { timeoutMs: 6000 });
+      const ctx = { http, run: {} };
+      if (tier === 'searxng') {
+        if (!searxngBase()) return searxng?.preparing ? { state: 'preparing', reason: searxng.state.message } : { state: 'failed', reason: searxng?.state.message || 'It is not running.' };
+        const r = await searxngSearch(searxngBase(), 'badgr local search check', 1, ctx); return r.ok ? { state: 'ok', reason: '' } : { state: 'failed', reason: r.error.message }; }
+      if (tier === 'builtin') {
+        if (!builtinSearchUrl) return { state: 'failed', reason: 'Built-in search is turned off.' };
+        const r = await builtinSearch({ query: 'badgr local search check', limit: 1, baseUrl: builtinSearchUrl, http });
+        return r.ok ? { state: 'ok', reason: '' } : { state: 'failed', reason: r.error.message };
+      }
+      const r = await syncHosted();      // only reached once the user has approved hosted search
+      return r.ok && registry.get(HOSTED_SEARCH_ID) ? { state: 'ok', reason: '' } : { state: 'failed', reason: 'The hosted service could not be reached.' };
+    },
+    now,
+  });
+  const searchStatus = () => {
+    const state = searchHealth.get();
+    const p = plan();
+    return { tiers: p.tiers, searxng: searxng ? searxng.view() : null, builtinHost: hostOf(builtinSearchUrl) || null, hostedApproved: p.hostedApproved, hostedOffered: p.hostedOffered, health: state, line: describeSearch(state, 'Search'), pageReaderPrompt: settings.get().pageReaderPrompt === 'pending' };
   };
   const runner = createChatRunner({ ollama, registry, settings, grants, backupKey, ledger, contextFor });
   const featureOn = (name) => settings.get().features[name] === true;
@@ -211,7 +306,7 @@ export function createLocalServer({
       backup: { keySet: backupKey.isSet(), missing: fallbackMissing(s.fallback, backupKey.isSet()), ready: fallbackReady(), spentThisMonthUsd: spent, uncertain },
     };
   };
-  const capabilityView = (c) => ({ ...c, ...(hostedMeta.has(c.id) ? { title: hostedMeta.get(c.id).title, usage: hostedMeta.get(c.id).usage, remotePermissions: hostedMeta.get(c.id).remotePermissions } : {}), enabled: grants.isEnabled(c.id), permissionNotes: c.permissions.map((p) => KNOWN_PERMISSIONS[p]), allowedSites: settings.get().capabilityHosts[c.id] ?? [] });
+  const capabilityView = (c) => ({ ...c, ...(hostedMeta.has(c.id) ? { title: hostedMeta.get(c.id).title, usage: hostedMeta.get(c.id).usage, remotePermissions: hostedMeta.get(c.id).remotePermissions } : {}), enabled: grants.isEnabled(c.id), permissionNotes: c.permissions.map((p) => KNOWN_PERMISSIONS[p]), ...(readiness[c.id] ?? {}), allowedSites: settings.get().capabilityHosts[c.id] ?? [] });
 
   // Every load, a model downloaded earlier included, is checked against the memory that is free at that moment.
   if (typeof ollama.setPlanner === 'function') ollama.setPlanner(async (m) => planModel(await detect(), m.sizeBytes));
@@ -457,13 +552,31 @@ export function createLocalServer({
     if (!up.ok || !up.body) return { started: false };
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-badgr-route': 'local' });
     let tail = ''; let first = false;
+    // Words pass through a guard that removes any "Checked by tools" block a model writes: only the program writes evidence, and no tool ran here.
+    const guard = evidenceGuard(); let pending = ''; let lastChunk = null;
+    const emit = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+    const flushGuard = () => { const rest = guard.flush(); if (rest && lastChunk) emit({ ...lastChunk, choices: [{ index: 0, delta: { content: rest }, finish_reason: null }], usage: undefined }); };
     try {
       for await (const part of up.body) {
         const text = Buffer.from(part).toString('utf8');
         tail = (tail + text).slice(-4000);
         if (!first && /"content"\s*:\s*"[^"]/.test(text)) { first = true; onFirstToken?.(); }
-        res.write(part);
+        pending += text;
+        let nl;
+        while ((nl = pending.indexOf('\n\n')) >= 0) {
+          const ev = pending.slice(0, nl); pending = pending.slice(nl + 2);
+          const line = ev.split('\n').find((l) => l.startsWith('data:'));
+          if (line && line.includes('[DONE]')) { flushGuard(); res.write('data: [DONE]\n\n'); continue; }
+          let o = null; try { o = line ? JSON.parse(line.slice(5)) : null; } catch { o = null; }
+          const ch = o?.choices?.[0];
+          if (!ch) { res.write(`${ev}\n\n`); continue; }
+          lastChunk = { id: o.id, object: o.object, created: o.created, model: o.model };
+          if (typeof ch.delta?.content === 'string') ch.delta.content = guard.push(ch.delta.content);
+          if (ch.finish_reason) { const rest = guard.flush(); if (rest) { ch.delta ??= {}; ch.delta.content = (ch.delta.content ?? '') + rest; } }
+          emit(o);
+        }
       }
+      if (pending.trim()) res.write(`${pending}\n\n`);
     } catch {
       if (!res.writableEnded) { res.write(`data: ${JSON.stringify({ error: { message: 'The local model stopped before it finished.', code: 'ollama_unreachable' } })}\n\n`); res.end('data: [DONE]\n\n'); }
       return { started: true, ok: false, status: 502, errorCategory: 'ollama_unreachable', tokens: null };
@@ -539,6 +652,10 @@ export function createLocalServer({
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'" });
       return res.end(uiHtml);
     }
+    if (method === 'GET' && p === '/markdown.js') {   // renders the Playground's answers; same origin, so the page's script policy allows it
+      res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(markdownJs);
+    }
     if (method === 'GET' && p === '/logo.png') {   // the Badgr mark (the same badger as the Badgr home page), served from here so the page's own-origin-only policy stays as it is
       res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
       return res.end(logoPng);
@@ -557,7 +674,7 @@ export function createLocalServer({
     let m = /^\/api\/clients\/(client_[a-f0-9]+)$/.exec(p);
     if (method === 'DELETE' && m) return clients.revoke(m[1]) ? sendJson(res, 200, { revoked: true }) : sendJson(res, 404, { error: 'No active client with that id.' });
 
-    if (method === 'GET' && p === '/api/capabilities') { await extensionsLoaded; return sendJson(res, 200, { capabilities: registry.list().map(capabilityView), loadErrors: registry.loadErrors }); }
+    if (method === 'GET' && p === '/api/capabilities') { await extensionsLoaded; await refreshReadiness().catch(() => {}); return sendJson(res, 200, { capabilities: registry.list().map(capabilityView), loadErrors: registry.loadErrors }); }
     m = /^\/api\/capabilities\/([a-z0-9_]+)\/(enable|disable)$/.exec(p);
     if (method === 'POST' && m) {
       await extensionsLoaded;
@@ -565,6 +682,26 @@ export function createLocalServer({
       if (!cap) return sendJson(res, 404, { error: 'No such capability.' });
       if (m[2] === 'enable') grants.enable(cap.id, cap.permissions); else grants.disable(cap.id);
       return sendJson(res, 200, { capability: capabilityView(registry.list().find((c) => c.id === cap.id)) });
+    }
+    // Search: the active tier (or the real reason there is none), a re-check, the one-time Jarvoss approval and the page-reader prompt.
+    if (method === 'GET' && p === '/api/search/status') { if (!searchHealth.get()) searchHealth.check().catch(() => {}); return sendJson(res, 200, searchStatus()); }
+    if (method === 'POST' && p === '/api/search/check') { await searchHealth.check(); return sendJson(res, 200, searchStatus()); }
+    if (method === 'POST' && p === '/api/search/approve-hosted') {
+      await extensionsLoaded;
+      settings.update({ hosted: { enabled: true } });
+      const r = await syncHosted();
+      const cap = registry.get(HOSTED_SEARCH_ID);
+      if (!r.ok || !cap) { settings.update({ hosted: { enabled: false } }); return sendJson(res, 502, { error: 'Jarvoss hosted search could not be reached, so it was not turned on. Local use is not affected.', code: 'hosted_unreachable' }); }
+      grants.enable(cap.id, cap.permissions);
+      await searchHealth.check();
+      return sendJson(res, 200, searchStatus());
+    }
+    if (method === 'POST' && p === '/api/search/page-reader') {
+      const body = await readJson(req);
+      if (typeof body.accept !== 'boolean') return sendJson(res, 400, { error: 'Send accept: true or false.' });
+      if (body.accept) grants.enable('web_read_page', webReader.permissions);
+      settings.update({ pageReaderPrompt: body.accept ? 'accepted' : 'declined' });
+      return sendJson(res, 200, searchStatus());
     }
     if (method === 'POST' && p === '/api/fallback/approve') {
       try { settings.approveFallback(); } catch (e) { return sendJson(res, 400, { error: e.message }); }
@@ -736,8 +873,11 @@ export function createLocalServer({
     if (method === 'POST' && p === '/api/playground') {
       const body = await readJson(req);
       if (!isValidModelName(body.model) || body.model === BACKUP_MODEL) return sendJson(res, 400, { error: 'Choose an installed model.' });
-      const history = Array.isArray(body.messages) ? body.messages.slice(-20) : [];
-      const messages = history.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim()).map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }));
+      // Newest turns first, within the model's own context window when the runtime reports it (a fixed budget otherwise), so a follow-up keeps its context.
+      let contextTokens = null;
+      try { contextTokens = (await ollama.loadedModels()).find((l) => l.name === body.model)?.contextLength ?? null; } catch { /* the fixed budget is used */ }
+      const { messages, oversized } = fitPlaygroundHistory(body.messages, historyLimitsFor(contextTokens));
+      if (oversized) return sendJson(res, 413, { error: `That message is ${oversized.chars.toLocaleString('en-US')} characters, more than this model can read at once (about ${oversized.limit.toLocaleString('en-US')}). Shorten it or split it into parts. Nothing was cut.`, code: 'message_too_long', characters: oversized.chars, limit: oversized.limit });
       if (messages.length === 0 || messages[messages.length - 1].role !== 'user') return sendJson(res, 400, { error: 'Enter a message.' });
       const research = body.research === true;
       await extensionsLoaded;
@@ -769,14 +909,14 @@ export function createLocalServer({
         const sbody = { model: body.model, messages: sent, stream: true, stream_options: { include_usage: true } };
         let sr = { started: false };
         try {
-          sr = ids !== null || autoMode ? await runner.runStream({ body: sbody, res, signal: stop.signal, capabilityIds: ids, onFirstToken: () => tracked.mark() }) : { skipped: true };
+          sr = ids !== null || autoMode ? await runner.runStream({ body: sbody, res, signal: stop.signal, capabilityIds: ids, forceSearch: body.search === true && !research, onFirstToken: () => tracked.mark() }) : { skipped: true };
           if (sr.skipped) sr = await streamPlain({ body: sbody, res, signal: stop.signal, onFirstToken: () => tracked.mark() });
         } finally { if (sr.started || stop.signal.aborted) clearTimeout(deadline); }
         if (sr.started) { tracked.finish({ ok: sr.ok, httpStatus: sr.status, inputTokens: sr.tokens?.input ?? null, outputTokens: sr.tokens?.output ?? null, errorCategory: sr.errorCategory ?? null, route: 'local', toolCalls: sr.toolCalls ?? 0, costUsd: null }); return; }
         if (stop.signal.aborted) { clearTimeout(deadline); tracked.finish({ ok: false, errorCategory: timedOut ? 'local_timeout' : 'cancelled', httpStatus: timedOut ? 504 : 499 }); return; }
       }
       let r;
-      try { r = await runner.run({ body: { model: body.model, messages: sent }, optOut: true, useCapabilities: ids !== null || autoMode, capabilityIds: ids, auto: autoMode, signal: stop.signal }); } finally { clearTimeout(deadline); }
+      try { r = await runner.run({ body: { model: body.model, messages: sent }, optOut: true, useCapabilities: ids !== null || autoMode, capabilityIds: ids, auto: autoMode, forceSearch: body.search === true && !research, signal: stop.signal }); } finally { clearTimeout(deadline); }
       const latencyMs = Date.now() - began;
       if (r.errorCategory === 'cancelled') {
         tracked.finish({ ok: false, errorCategory: timedOut ? 'local_timeout' : 'cancelled', httpStatus: timedOut ? 504 : 499 });
@@ -785,7 +925,7 @@ export function createLocalServer({
       }
       tracked.finish({ ok: r.status < 400, httpStatus: r.status, inputTokens: r.tokens?.input ?? null, outputTokens: r.tokens?.output ?? null, errorCategory: r.errorCategory, route: r.route, toolCalls: r.toolCalls, costUsd: r.costUsd });
       if (r.status >= 400) return sendJson(res, r.status, { error: r.json?.error?.message ?? 'The message could not be answered.', code: r.json?.error?.code ?? r.errorCategory ?? null });
-      return sendJson(res, 200, { reply: r.json?.choices?.[0]?.message?.content ?? '', route: 'local', costUsd: 0, capabilities: r.json?.badgr?.capabilities ?? null, perf: { latencyMs, outputTokens: r.tokens?.output ?? null, tokensPerSecond: r.tokens?.output && latencyMs > 0 ? Math.round((r.tokens.output / (latencyMs / 1000)) * 10) / 10 : null }, model: body.model, skills: r.json?.badgr?.tools ?? [], sources: r.json?.badgr?.sources ?? [], toolCalls: r.toolCalls ?? 0, inputTokens: r.tokens?.input ?? null, outputTokens: r.tokens?.output ?? null, hosted: { callsThisTask: (r.json?.badgr?.tools ?? []).filter((k) => String(k.name).startsWith('hosted_')).length, maxCallsPerTask: settings.get().hosted.maxCallsPerTask, allowance: hosted.state.allowance, signInRequired: hosted.state.signInRequired } });
+      return sendJson(res, 200, { reply: r.json?.choices?.[0]?.message?.content ?? '', route: 'local', costUsd: 0, capabilities: r.json?.badgr?.capabilities ?? null, perf: { latencyMs, outputTokens: r.tokens?.output ?? null, tokensPerSecond: r.tokens?.output && latencyMs > 0 ? Math.round((r.tokens.output / (latencyMs / 1000)) * 10) / 10 : null }, model: body.model, skills: r.json?.badgr?.tools ?? [], sources: r.json?.badgr?.sources ?? [], unlistedLinks: r.json?.badgr?.unlistedLinks ?? [], toolCalls: r.toolCalls ?? 0, inputTokens: r.tokens?.input ?? null, outputTokens: r.tokens?.output ?? null, hosted: { callsThisTask: (r.json?.badgr?.tools ?? []).filter((k) => String(k.name).startsWith('hosted_')).length, maxCallsPerTask: settings.get().hosted.maxCallsPerTask, allowance: hosted.state.allowance, signInRequired: hosted.state.signInRequired } });
     }
     if (method === 'POST' && p === '/api/test') {
       const body = await readJson(req);
@@ -836,11 +976,11 @@ export function createLocalServer({
       const host = settings.get().remoteAccess ? '0.0.0.0' : '127.0.0.1';
       return new Promise((resolve, reject) => {
         server.once('error', reject);
-        server.listen(port, host, () => { resolve({ host, port: server.address().port }); if (autoStart && ollama.runtime === 'llama.cpp') autoSetup(); });
+        server.listen(port, host, () => { resolve({ host, port: server.address().port }); if (searchHealthOnStart) searchHealth.check().catch(() => {}); startSearxng(); if (autoStart && ollama.runtime === 'llama.cpp') autoSetup(); });
       });
     },
     /** Starts (or joins) the zero-configuration setup. Tests and the dashboard use the same call. */
     autoSetup,
-    close: async () => { await new Promise((resolve) => server.close(() => resolve())); await ollama.stop?.(); },   // stops only the llama-server this gateway started; an Ollama or other service is never touched
+    close: async () => { await new Promise((resolve) => server.close(() => resolve())); await searxng?.stop(); await ollama.stop?.(); },   // stops only the llama-server this gateway started; an Ollama or other service is never touched
   };
 }

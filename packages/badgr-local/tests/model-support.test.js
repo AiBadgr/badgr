@@ -36,7 +36,7 @@ describe('toolSupport classification', () => {
     expect(toolSupport('hf.co/bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_K_M').level).toBe('unverified');
   });
   it('labels everything else unverified and keeps automatic tools on for it', () => {
-    for (const n of ['llama3.2:3b', 'qwen3:8b', 'hf.co/acme/Some-New-Model-GGUF:Q4_K_M', '']) {
+    for (const n of ['qwen3:8b', 'mistral:7b', 'hf.co/acme/Some-New-Model-GGUF:Q4_K_M', '']) {
       expect(toolSupport(n).level, n).toBe('unverified');
       expect(automaticToolsAllowed(n)).toBe(true);
     }
@@ -66,7 +66,7 @@ function listen(handler) {
 }
 const reply = (content) => ({ choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } });
 const machine = { hostname: 'box', platform: 'linux', release: '6', arch: 'x64', cpu: { model: 'cpu', cores: 4 }, memory: { totalBytes: 16e9, freeBytes: 4e9 }, gpus: [], accelerator: 'none' };
-const MODELS = [RECOMMENDED_TOOL_MODEL, 'hf.co/Qwen/Qwen2.5-3B-Instruct-GGUF:Q4_K_M', 'llama3.2:3b'];
+const MODELS = [RECOMMENDED_TOOL_MODEL, 'hf.co/Qwen/Qwen2.5-3B-Instruct-GGUF:Q4_K_M', 'fakemodel:3b'];
 
 describe('gateway policy by model support', () => {
   let ollama, searx, app, base, key;
@@ -90,7 +90,7 @@ describe('gateway policy by model support', () => {
     expect(j.badgr.capabilities).toMatchObject({ mode: 'automatic', modelSupport: 'verified' });
   });
   it('offers the tools to an unverified model and says it is unverified', async () => {
-    const j = await (await chat('llama3.2:3b')).json();
+    const j = await (await chat('fakemodel:3b')).json();
     expect(chatCalls()[0].body.tools.length).toBeGreaterThan(0);
     expect(j.badgr.capabilities.modelSupport).toBe('unverified');
   });
@@ -110,7 +110,7 @@ describe('gateway policy by model support', () => {
     const by = Object.fromEntries(o.ollama.installed.map((m) => [m.name, m.toolSupport.level]));
     expect(by[RECOMMENDED_TOOL_MODEL]).toBe('verified');
     expect(by['hf.co/Qwen/Qwen2.5-3B-Instruct-GGUF:Q4_K_M']).toBe('not_recommended');
-    expect(by['llama3.2:3b']).toBe('unverified');
+    expect(by['fakemodel:3b']).toBe('unverified');
   });
 });
 
@@ -118,5 +118,19 @@ describe('llama-server context', () => {
   it('is bounded so a long-context model cannot reserve tens of GB of memory', () => {
     expect(CONTEXT_TOKENS).toBeGreaterThanOrEqual(8192);
     expect(CONTEXT_TOKENS).toBeLessThanOrEqual(32768);
+  });
+});
+
+describe('Ollama-named models measured through the /v1 battery', () => {
+  it('verifies the 7B tool model and keeps plain inference for the three that misfired', () => {
+    expect(toolSupport('qwen2.5:7b').level).toBe('verified');
+    expect(automaticToolsAllowed('qwen2.5:7b')).toBe(true);
+    for (const n of ['llama3.2:3b', 'qwen2.5:3b', 'phi4-mini', 'Phi4-Mini:latest']) {
+      expect(toolSupport(n).level, n).toBe('not_recommended');
+      expect(toolSupport(n).detail).toMatch(/Measured/);
+      expect(automaticToolsAllowed(n), n).toBe(false);
+    }
+    expect(toolSupport('qwen2.5:14b').level).toBe('unverified');   // another size is a different file: no verdict is carried over
+    expect(toolSupport('qwen2.5:7b-instruct-q8_0').level).toBe('unverified');
   });
 });

@@ -50,6 +50,12 @@
   a { color: #8db8ff; }
   .row { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
   /* Playground */
+  .bubble.md p { margin: 0 0 0.5em; } .bubble.md p:last-child { margin-bottom: 0; }
+  .bubble.md pre { overflow-x: auto; background: rgba(127,127,127,0.12); padding: 0.6em 0.8em; border-radius: 8px; }
+  .bubble.md code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.92em; }
+  .bubble.md ul, .bubble.md ol { margin: 0.3em 0 0.5em 1.3em; padding: 0; }
+  .bubble.md h3, .bubble.md h4, .bubble.md h5 { margin: 0.6em 0 0.3em; font-size: 1em; }
+  .msg-details { margin-top: 0.3em; } .msg-details[hidden] { display: none; }
   .pg { display: grid; gap: 0.9rem; }
   .pg-bar { display: flex; align-items: center; gap: 0.7rem; }
   .pg-bar select { font-weight: 600; max-width: 22rem; border-radius: 999px; padding: 0.35rem 0.9rem; }
@@ -82,6 +88,27 @@
   .pg-status { display: grid; gap: 0.2rem; font-size: 12.5px; } .pg-status p { margin: 0; }
   .pg-foot { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.4rem 1.4rem; color: var(--mute); font-size: 12.5px; padding-top: 0.4rem; border-top: 1px solid var(--line); }
   .pg-foot b { color: var(--dim); font-weight: 600; }
+  .pg-foot a { color: var(--link, var(--dim)); font-weight: 600; text-decoration: none; }
+  .pg-foot a:hover { text-decoration: underline; }
+  .pg-foot .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--good); margin-right: 0.4rem; }
+  .pg-bar .spacer { flex: 1; }
+  .msg .who { font-weight: 600; margin-bottom: 0.25rem; }
+  .src a.srcchip { color: var(--dim); }
+  .composer .tools .skills-line { color: var(--dim); font-size: 13px; text-decoration: none; }
+  .composer .tools .skills-line:hover { color: var(--text); }
+  /* Models, Skills, Settings */
+  h2.page-title { font-size: 22px; margin: 0.2rem 0; letter-spacing: -0.02em; }
+  h2.cap { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--mute); font-weight: 600; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 0.9rem 1.1rem; display: grid; gap: 0.35rem; }
+  .skill-row { padding: 0.75rem 0; border-top: 1px solid var(--line); } .skill-row:first-of-type { border-top: 0; padding-top: 0; }
+  .set-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.55rem 0; border-top: 1px solid var(--line); flex-wrap: wrap; } .set-row:first-of-type { border-top: 0; }
+  details.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 1.15rem 1.35rem; }
+  details.card > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+  label.sw { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; color: var(--dim); font-size: 12.5px; }
+  label.sw input { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 999px; background: var(--line2); position: relative; cursor: pointer; margin: 0; transition: background .15s; }
+  label.sw input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+  label.sw input:checked { background: var(--accent2); } label.sw input:checked::after { left: 19px; }
   .dots::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: dots 1.2s steps(4) infinite; }
   @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
   @media (max-width: 640px) { header { gap: 0.8rem; padding: 0.6rem 0.8rem; flex-wrap: wrap; } .hero h3 { font-size: 26px; } .hero { padding-top: 1.6rem; } #hdr-status { margin-left: 0; } }
@@ -92,8 +119,10 @@
 <header>
   <h1>Badgr</h1>
   <nav role="tablist" aria-label="Views">
-    <button role="tab" id="tab-playground" aria-selected="true" data-view="playground">Playground</button>
+    <button role="tab" id="tab-overview" aria-selected="true" data-view="overview">Overview</button>
     <button role="tab" id="tab-models" aria-selected="false" data-view="models">Models</button>
+    <button role="tab" id="tab-skills" aria-selected="false" data-view="skills">Skills</button>
+    <button role="tab" id="tab-chat" aria-selected="false" data-view="chat">Playground</button>
     <button role="tab" id="tab-settings" aria-selected="false" data-view="settings">Settings</button>
     <button role="tab" id="tab-compute" aria-selected="false" data-view="compute" hidden>Compute</button>
   </nav>
@@ -101,6 +130,7 @@
 </header>
 <div id="subnav" class="row" role="tablist" aria-label="Sections" style="max-width:60rem;margin:0.6rem auto 0;padding:0 0.2rem"></div>
 <main id="main" aria-live="polite"></main>
+<script src="/markdown.js"></script>
 <script>
 (function () {
   var main = document.getElementById('main');
@@ -146,6 +176,21 @@
   function kv(k, v) { return h('div', null, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v)); }
   function pill(text, kind) { return h('span', { class: 'pill ' + kind }, text); }
   function fail(e) { return h('div', { class: 'err', role: 'alert' }, e.message); }
+  function copyText(text, out, what) {
+    var done = function (ok) { out.textContent = ok ? 'Copied' + (what ? ' ' + what : '') : 'Copy failed. Select the text and copy it.'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); }); else done(false);
+  }
+  // The server offers skills automatically unless the model was measured as unreliable at choosing them, so say exactly that.
+  function skillsStateFor(autoSkills, ts) {
+    if (!autoSkills) return { text: 'Skills: Off', title: 'Automatic skill selection is off. Turn it on in Skills.' };
+    if (ts && ts.level === 'not_recommended') return { text: 'Skills: Off for this model', title: ts.label + '. ' + ts.detail + ' Choose another model in Models to use skills automatically.' };
+    return { text: 'Skills: Automatic', title: ts && ts.level === 'unverified' ? ts.label + '. Skills are still offered automatically.' : 'Open Skills' };
+  }
+  function machineFacts(o) {
+    var mem = o.machine && o.machine.memory, gpu = o.machine && o.machine.gpus && o.machine.gpus[0];
+    return { ram: mem && mem.totalBytes != null ? (mem.availableBytes != null ? ((mem.totalBytes - mem.availableBytes) / 1073741824).toFixed(1) + '/' : '') + (mem.totalBytes / 1073741824).toFixed(1) + ' GB' : unavailable,
+      gpu: gpu ? gpu.name : (o.machine && o.machine.accelerator === 'apple-silicon' ? 'Apple silicon' : 'N/A') };
+  }
 
   var FIT = { fits: 'Fits', tight: 'Tight fit', too_large: 'Too large' };
   function fitText(f) { return FIT[f] || 'Unknown'; }
@@ -193,6 +238,39 @@
   // ---- zero-configuration first launch: only plain progress, no technical choices ----
   var AUTO_PHASES = ['starting', 'detecting', 'selecting', 'installing_runtime', 'downloading', 'loading', 'verifying'];
   var AUTO_ORDER = { starting: 0, detecting: 0, selecting: 1, installing_runtime: 2, downloading: 3, loading: 4, verifying: 5, ready: 6 };
+  // Shown once, when this browser watched setup run. A check mark appears only after that thing was actually checked.
+  function readyCard(r) {
+    var pending = false; try { pending = localStorage.getItem('badgr-setup-pending') === '1'; } catch (e) {}
+    var o = r.overview, st = (o.runtime && o.runtime.setup) || {};
+    if (!pending || !o.runtime.apiReady || st.phase !== 'ready') return null;
+    var searchOk = !!(r.search && r.search.health && r.search.line && r.search.line.tone === 'ok');
+    var caps = (r.caps && r.caps.capabilities) || [];
+    var on = caps.filter(function (c) { return c.enabled; });
+    // Skills with no outside dependency are ready by nature; those that need a program or the sandbox are ready only when the server checked them (ready === true).
+    var BY_NATURE = { calculator: 1, ask_files: 1, list_files: 1, read_file: 1, write_file: 1, search_notes: 1, sum_records: 1, usage_monitor: 1, web_search: 1, web_read_page: 1 };
+    var NOT_CHECKED = { describe_image: 'Image understanding is checked when you first use it' };
+    function nm(c) { return c.title || c.id; }
+    var checkedOn = on.filter(function (c) { return c.source !== 'hosted' && c.ready !== undefined || BY_NATURE[c.id]; });
+    var unready = on.filter(function (c) { return c.ready === false; });
+    var unchecked = on.filter(function (c) { return NOT_CHECKED[c.id]; });
+    var loadedName = ((o.ollama.loaded || [])[0] || {}).name;           // loaded entries are objects: compare by name
+    var mm = (o.ollama.installed || []).filter(function (m) { return m.name === loadedName; })[0];
+    var level = mm && mm.toolSupport && mm.toolSupport.level;
+    var modelOff = level === 'not_recommended';
+    var skillsOk = checkedOn.length > 0 && unready.length === 0 && !modelOff && unchecked.length === 0;
+    var skillsText = modelOff ? 'Skills are off for this model. Choose another model in Models to use them automatically.'
+      : checkedOn.length === 0 ? 'Skills are off'
+      : unready.length ? 'Some skills need setup: ' + unready.map(nm).join(', ') + '. The others are ready.'
+      : unchecked.length ? 'Core skills are ready. Not checked yet: ' + unchecked.map(function (c) { return NOT_CHECKED[c.id]; }).join('; ') + '.'
+      : level === 'unverified' ? 'Skills are ready. This model has not been verified with skills, so results may vary.' : '';
+    function row(ok, done, doing) { return h('li', { style: 'padding:.15rem 0;color:' + (ok ? '#6ee7b7' : 'var(--dim)') }, ok ? '\u2713 ' + done : doing); }
+    return h('section', { class: 'card', id: 'setup-ready' }, h('h2', null, 'Badgr'), h('p', { class: 'sub' }, 'Your local AI is ready'),
+      h('ul', { id: 'ready-steps', style: 'list-style:none;padding:0;margin:.5rem 0' },
+        row(true, 'Checked your computer'), row(true, 'Started your local model'),
+        row(searchOk, 'Search is ready', 'Setting up search\u2026'), row(skillsOk, skillsText || 'Skills are ready', skillsText || 'Setting up skills\u2026')),
+      h('p', { class: 'sub', id: 'ready-privacy' }, 'Your AI runs locally. Web searches use an internet service. You can change this in Settings.'),
+      h('button', { class: 'act', id: 'open-chat', onclick: function () { try { localStorage.removeItem('badgr-setup-pending'); } catch (e) {} refresh(); } }, view === 'overview' ? 'Continue' : 'Open Chat'));
+  }
   function setupActive(o) { var st = (o.runtime && o.runtime.setup) || {}; return AUTO_PHASES.indexOf(st.phase) >= 0; }
   function setupCard(o) {
     var rt = o.runtime, st = rt.setup || {}, at = AUTO_ORDER[st.phase], failed = st.phase === 'failed', dl = rt.download;
@@ -216,6 +294,7 @@
         h('button', { class: 'act', id: 'setup-manual', onclick: function () { show('workloads', 'models'); } }, 'Choose a model yourself')));
     }
     var live = !failed;
+    if (live) { try { localStorage.setItem('badgr-setup-pending', '1'); } catch (e) {} }
     if (live && !fast) fast = setInterval(refresh, 1000); else if (!live && fast && !dl) { clearInterval(fast); fast = null; }
     return h('section', { class: 'card', id: 'setup-card' }, kids);
   }
@@ -519,70 +598,171 @@
   var SKILL_NAMES = { web_search: 'Web search', web_read_page: 'Web page reader', hosted_web_search: 'Hosted web search', hosted_web_read_page: 'Hosted page reader' };
   var skillTest = { model: '', prompt: 'Search the web for RTX 4090 rental prices.', out: null, busy: false };
 
+  // A switch is a real checkbox with a label, so it works with the keyboard and screen readers.
+  function sw(id, checked, label, onchange) {
+    var cb = h('input', { type: 'checkbox', id: id, 'aria-label': label }); cb.checked = !!checked;
+    cb.addEventListener('change', function () { onchange(cb); });
+    return h('label', { class: 'sw', for: id }, cb, h('span', { class: 'sw-t' }, cb.checked ? 'On' : 'Off'));
+  }
+  // Turning hosted tools on sends nothing from the chat, but it does contact the hosted address, so it is asked first (same text everywhere).
+  function setHosted(cb, urlValue) {
+    if (cb.checked && !confirm('Allow Badgr hosted tools? Badgr Local will contact the address below to list the tools available. Nothing from your chats is sent. A tool sends only the values it needs, and only after you turn that tool on.')) { cb.checked = false; return; }
+    var turningOn = cb.checked, body = { enabled: turningOn }; if (urlValue != null) body.url = urlValue;
+    api('/api/settings', { method: 'PUT', body: { hosted: body } })
+      .then(function () { return turningOn ? api('/api/hosted/refresh', { method: 'POST' }).catch(function () { /* shown as unreachable */ }) : null; })
+      .then(function () { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); return refresh(); }).catch(function (e) { cb.checked = !cb.checked; alert(e.message); });
+  }
+
   function renderSkills(d) {
     var s = d.settings, caps = d.caps, o = d.overview, nodes = [];
     function save(body) { return api('/api/settings', { method: 'PUT', body: body }).then(refresh).catch(function (e) { alert(e.message); }); }
     function box(label, value, width) { return h('input', { type: 'text', 'aria-label': label, value: value == null ? '' : value, style: 'width:' + (width || '18rem') }); }
-    var autoCb = h('input', { type: 'checkbox', id: 'auto-caps' }); autoCb.checked = !!s.automaticCapabilities;
-    autoCb.addEventListener('change', function () { save({ automaticCapabilities: autoCb.checked }); });
-    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Skills'),
-      h('p', { class: 'sub' }, 'What your local model can do beyond answering from memory. Everything is off until you turn it on, and a skill gets only the permissions listed. With automatic mode on, any connected app and the Playground can use the skills you turned on, with no extra header. The model decides when a skill is needed, and the answer lists the skills that ran and their sources. With it off, an app uses your skills only when it sends the header x-badgr-capabilities: on. Apps that bring their own tools keep them, and Badgr Local never runs those. A request can opt out with x-badgr-capabilities: off.'),
-      h('div', null, h('label', { for: 'auto-caps' }, autoCb, ' Automatic mode: let the model use my enabled skills when they help'))));
-    var hs = d.hosted || {}, hostedOn = !!(s.hosted && s.hosted.enabled);
-    var hostedCb = h('input', { type: 'checkbox', id: 'hosted-on' }); hostedCb.checked = hostedOn;
-    var hostedUrl = box('Hosted tools address', s.hosted ? s.hosted.url : '', '24rem');
-    hostedCb.addEventListener('change', function () {
-      if (hostedCb.checked && !confirm('Allow Badgr hosted tools? Badgr Local will contact the address below to list the tools available. Nothing from your chats is sent. A tool sends only the values it needs, and only after you turn that tool on.')) { hostedCb.checked = false; return; }
-      var turningOn = hostedCb.checked;
-      api('/api/settings', { method: 'PUT', body: { hosted: { enabled: turningOn, url: hostedUrl.value.trim() } } })
-        .then(function () { return turningOn ? api('/api/hosted/refresh', { method: 'POST' }).catch(function () { /* shown as unreachable below */ }) : null; })
-        .then(function () { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); return refresh(); }).catch(function (e) { alert(e.message); });
+    function skillName(c) { return SKILL_NAMES[c.id] || c.title || c.id; }
+    // One real status per skill: Off, Ready, Not working, or Checking. Web search uses the real search health check.
+    function skillStatus(c) {
+      if (!c.enabled) return pill('Off', 'neutral');
+      if (c.ready === false) return pill('Needs setup', 'warn');   // a local skill whose program or runtime is missing on this computer
+      if (c.id === 'web_search') {
+        if (!d.search) return pill('Unavailable', 'neutral');   // the health check could not be read, so nothing is claimed
+        if (!d.search.health) return pill('Checking', 'neutral');
+        return d.search.line.tone === 'ok' ? pill('Ready', 'ok') : pill('Not working', 'warn');
+      }
+      return pill('Ready', 'ok');
+    }
+    function skillSwitch(c) {
+      return sw('skill-' + c.id, c.enabled, skillName(c), function (cb) {
+        if (cb.checked && !confirm('Turn on ' + skillName(c) + '? It will be allowed: ' + (c.permissionNotes.join('; ') || 'nothing beyond its own work') + '.')) { cb.checked = false; return; }
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        action('/api/capabilities/' + c.id + (cb.checked ? '/enable' : '/disable'), 'POST');
+      });
+    }
+    function skillRow(c) {
+      return h('div', { class: 'skill-row', id: 'skill-row-' + c.id },
+        h('div', { class: 'row', style: 'justify-content:space-between' }, h('strong', null, skillName(c)), h('span', { class: 'row' }, skillStatus(c), skillSwitch(c))),
+        h('div', { class: 'sub' }, c.description),
+        c.setupNote ? h('div', { class: 'sub', id: 'setup-' + c.id }, c.setupNote) : null);
+    }
+    var builtin = caps.capabilities.filter(function (c) { return !c.source || c.source === 'builtin'; });
+    var extensions = caps.capabilities.filter(function (c) { return c.source === 'extension'; });
+    var hostedCaps = caps.capabilities.filter(function (c) { return c.source === 'hosted'; });
+
+    nodes.push(h('h2', { class: 'page-title' }, 'Skills'));
+    nodes.push(h('section', { class: 'card' }, h('div', { class: 'row', style: 'justify-content:space-between' },
+      h('div', null, h('strong', null, 'Automatic skill selection'), h('div', { class: 'sub' }, 'Let Badgr decide which skills to use.')),
+      sw('auto-caps', s.automaticCapabilities, 'Automatic skill selection', function (cb) { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); save({ automaticCapabilities: cb.checked }); })),
+      s.automaticCapabilities ? null : h('p', { class: 'muted' }, 'Off. Chat answers on its own, and an app uses skills only when it sends the header x-badgr-capabilities: on.')));
+
+    // The main view: one row per kind of skill, one switch, and a status that is only Ready when the skill can really work.
+    var PRIVACY = 'Web searches and page addresses can go to an online provider (Jarvoss) when search on this computer cannot answer. Your messages and files stay on this computer. You can turn this off under Advanced settings, Hosted tools.';
+    var GROUPS = [
+      { id: 'web-search', name: 'Web search', ids: ['web_search', 'hosted_web_search'], about: 'Finds current information. Tries search on this computer first, then an online fallback.', web: true },
+      { id: 'web-read', name: 'Read web pages', ids: ['web_read_page', 'hosted_web_read_page'], about: 'Reads a page you give it or one a search found.', web: true },
+      { id: 'files', name: 'Files and notes', ids: ['ask_files', 'search_notes', 'list_files', 'read_file', 'write_file', 'read_document', 'query_database', 'sum_records'], about: 'Ask questions about the files in your Badgr folder, search your notes, read PDFs and scans, read and save files, look in a database. Nothing is uploaded.' },
+      { id: 'calculator', name: 'Calculator', ids: ['calculator'], about: 'Exact maths and unit conversion.' },
+      { id: 'code', name: 'Code', ids: ['run_code'], about: 'Runs Python or JavaScript in a locked-down sandbox with no internet and no access to your files.' },
+      { id: 'images', name: 'Images', ids: ['describe_image'], about: 'Describes images in your Badgr folder, if the loaded model can see images.' },
+      { id: 'speech', name: 'Speech', ids: ['speech_to_text', 'text_to_speech'], about: 'Turns recordings into text and text into speech, on this computer.' },
+      { id: 'usage', name: 'Usage', ids: ['usage_monitor'], about: 'Shows tokens, time, speed and this computer\'s load.' },
+    ];
+    function groupInfo(g) {
+      var ms = g.ids.map(function (id) { return caps.capabilities.filter(function (c) { return c.id === id; })[0]; }).filter(Boolean);
+      var on = ms.filter(function (c) { return c.enabled; });
+      var st = { ms: ms, on: on, state: 'ready' };
+      if (!ms.length) { st.state = 'absent'; return st; }
+      if (!on.length) { st.state = 'off'; return st; }
+      if (g.id === 'web-search') {
+        if (!d.search) { st.state = 'unavailable'; return st; }   // the check could not be read: nothing is claimed
+        if (!d.search.health) { st.state = 'checking'; return st; }
+        if (d.search.line.tone !== 'ok') { st.state = 'unavailable'; return st; }
+      }
+      if (on.every(function (c) { return c.ready === false; })) st.state = 'setup';
+      return st;
+    }
+    function groupSwitch(g, st) {
+      return sw('switch-' + g.id, st.on.length > 0, g.name, function (cb) {
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        var turningOn = cb.checked;
+        if (turningOn) {
+          var notes = []; st.ms.forEach(function (c) { c.permissionNotes.forEach(function (n) { if (notes.indexOf(n) < 0) notes.push(n); }); });
+          if (!confirm('Turn on ' + g.name + '? It will be allowed: ' + (notes.join('; ') || 'nothing beyond its own work') + '.')) { cb.checked = false; return; }
+        }
+        Promise.all(st.ms.map(function (c) { return api('/api/capabilities/' + c.id + (turningOn ? '/enable' : '/disable'), { method: 'POST' }); })).then(refresh).catch(function (e) { cb.checked = !turningOn; alert(e.message); });
+      });
+    }
+    function groupWhy(g, st) {
+      var parts = [];
+      if (st.state === 'unavailable') {
+        parts.push(h('p', null, 'Web search is unavailable right now. Chatting and your other skills still work.'));
+        parts.push(h('p', { class: 'muted' }, 'Details: ' + (d.search ? d.search.line.text : 'The search check could not be read.')));
+        parts.push(h('div', { class: 'row' }, h('button', { class: 'act', onclick: function () { api('/api/search/check', { method: 'POST' }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Try again')));
+      }
+      if (st.state === 'setup') st.on.forEach(function (c) { if (c.ready === false) parts.push(h('p', null, h('strong', null, skillName(c) + ': '), c.setupNote || 'This skill cannot run on this computer yet.')); });
+      if (g.id === 'speech' || g.id === 'files') st.on.forEach(function (c) { if (c.ready === false && st.state !== 'setup') parts.push(h('p', { class: 'muted' }, skillName(c) + ': ' + c.setupNote)); });
+      if (g.web) {
+        var al = d.hosted && d.hosted.allowance;
+        parts.push(h('p', { class: 'muted' }, PRIVACY + (al && g.id === 'web-search' ? ' ' + al.remaining + ' of ' + al.limit + ' free online runs left.' : '')));
+      }
+      return parts;
+    }
+    var whyOpen = skillsWhyOpen;
+    var groupRows = GROUPS.map(function (g) {
+      var st = groupInfo(g);
+      if (st.state === 'absent') return null;
+      var label = { off: ['Off', 'neutral'], ready: ['Ready', 'ok'], setup: ['Needs setup', 'warn'], unavailable: ['Unavailable', 'warn'], checking: ['Checking', 'neutral'] }[st.state];
+      var explainable = st.state === 'setup' || st.state === 'unavailable' || (g.web && st.state !== 'off') || st.on.some(function (c) { return c.ready === false; });
+      var status = explainable
+        ? h('button', { class: 'act quiet', id: 'why-btn-' + g.id, 'aria-expanded': String(!!whyOpen[g.id]), title: 'What this means', onclick: function () { whyOpen[g.id] = !whyOpen[g.id]; refresh(); } }, pill(label[0], label[1]))
+        : pill(label[0], label[1]);
+      return h('div', { class: 'skill-row', id: 'group-' + g.id },
+        h('div', { class: 'row', style: 'justify-content:space-between' }, h('strong', null, g.name), h('span', { class: 'row' }, status, groupSwitch(g, st))),
+        h('div', { class: 'sub' }, g.about),
+        whyOpen[g.id] ? h('div', { class: 'sub', id: 'why-' + g.id }, groupWhy(g, st)) : null);
     });
+    nodes.push(h('p', { class: 'muted' }, 'Badgr uses available skills automatically when needed.'));
+    nodes.push(h('section', { class: 'card', id: 'skill-groups' }, groupRows));
+    var builtinCard = h('div', { class: 'skill-row', id: 'builtin-skills' }, h('strong', null, 'Individual skills and permissions'), builtin.length ? builtin.map(skillRow) : h('p', { class: 'muted' }, 'No built-in skills are available.'));
+    var installedList = h('details', { class: 'card', id: 'installed-skills' }, h('summary', null, 'Installed extensions'), extensions.length ? extensions.map(skillRow) : h('p', { class: 'muted' }, 'No extensions installed.'));
+    nodes.push(installedList);
+
+    var hs = d.hosted || {}, hostedOn = !!(s.hosted && s.hosted.enabled), iso = s.extensionIsolation;
+    var extOk = !(iso && iso.ok === false);
+    var optionalCard = h('div', { id: 'optional-capabilities' }, h('strong', null, 'Hosted tools and community extensions'),
+      h('div', { class: 'skill-row' }, h('div', { class: 'row', style: 'justify-content:space-between' }, h('strong', null, 'Hosted tools'), sw('hosted-on', hostedOn, 'Hosted tools', function (cb) { setHosted(cb, null); })),
+        h('div', { class: 'sub' }, hostedOn ? (hs.reachable === false ? 'Could not reach the hosted tools. Local use is not affected.' : hs.reachable ? 'Connected. ' + hostedCaps.length + ' tool(s) available.' : 'Not checked yet.') : 'Off. Nothing is contacted.'),
+        hostedOn ? hostedCaps.map(skillRow) : null),
+      h('div', { class: 'skill-row' }, h('div', { class: 'row', style: 'justify-content:space-between' }, h('strong', null, 'Community extensions'), sw('ext', s.extensionsEnabled, 'Community extensions', function (cb) {
+          api('/api/settings', { method: 'PUT', body: { extensionsEnabled: cb.checked } }).then(function (r) { if (r.restartRequired) alert('Restart Badgr Local for this change to take effect.'); refresh(); }).catch(function (e) { cb.checked = !cb.checked; alert(e.message); });
+        })),
+        h('div', { class: 'sub' }, extOk ? 'Skills you install yourself run in a separate process with no network, no access to your files and none of your keys. Takes effect after a restart.' : 'Not available on this computer: ' + iso.reason + '. Extensions need Linux with user namespaces.'),
+        caps.loadErrors.length ? h('div', { class: 'banner' }, 'Could not load: ' + caps.loadErrors.map(function (e) { return e.file + ' (' + e.message + ')'; }).join('; ')) : null));
+
+    // Everything that needs an address or a text box lives here, closed by default.
+    var adv = [builtinCard, optionalCard];
+    var folder = box('Files folder', s.workspaceFolder, '30rem');
+    adv.push(h('div', { class: 'skill-row', id: 'workspace-folder' }, h('strong', null, 'Files folder'),
+      h('p', { class: 'muted' }, 'The one folder the file skills (ask your files, read and write files, notes, PDFs, databases, speech, images) may use. They cannot reach anything outside it, and nothing in it is uploaded. ' + (s.workspaceFolder ? '' : 'Empty means the default folder inside Badgr Local\'s own folder.')),
+      h('div', { class: 'row' }, folder, h('button', { class: 'act quiet', onclick: function () { save({ workspaceFolder: folder.value.trim() }); } }, 'Save folder'))));
+    var addr = box('SearXNG address', s.searxngUrl);
+    adv.push(h('div', { class: 'skill-row' }, h('strong', null, 'Web search server'),
+      h('p', { class: 'muted' }, s.searxngUrl ? 'Searches go to your SearXNG at ' + s.searxngUrl + ' first.' : 'Not needed. Badgr Local installs and runs its own private SearXNG on this computer and uses it first. Set an address only to use your own server instead (its settings.yml must list json under search.formats).'),
+      h('div', { class: 'row' }, addr, h('button', { class: 'act quiet', onclick: function () { save({ searxngUrl: addr.value.trim() }); } }, 'Save address'))));
+    var sites = box('Sites the page reader may open', ((s.capabilityHosts || {}).web_read_page || []).join(', '), '24rem');
+    adv.push(h('div', { class: 'skill-row' }, h('strong', null, 'Sites the page reader may open'),
+      h('p', { class: 'muted' }, 'Reads only the sites you list here, separated by commas. Private addresses are always refused.'),
+      h('div', { class: 'row' }, sites, h('button', { class: 'act quiet', onclick: function () {
+        var hosts = sites.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+        var ch = Object.assign({}, s.capabilityHosts || {}); ch.web_read_page = hosts; save({ capabilityHosts: ch }); } }, 'Save sites'))));
+    var hostedUrl = box('Hosted tools address', s.hosted ? s.hosted.url : '', '24rem');
     var tokenBox = h('input', { type: 'password', 'aria-label': 'Access token', autocomplete: 'off', style: 'width:18rem' });
     var al = hs.allowance;
-    nodes.push(h('section', { class: 'card', id: 'hosted-card' }, h('h2', null, 'Badgr hosted tools'),
-      h('p', { class: 'sub' }, 'Optional internet tools such as web search and page reading, with nothing to set up. Your local model still writes every answer, and local use never needs this. You get a few free hosted tool runs, then sign in to keep using them.'),
-      h('div', null, h('label', { for: 'hosted-on' }, hostedCb, ' Allow Badgr hosted tools')),
-      hostedOn ? h('div', { class: 'row', style: 'margin:0.4rem 0' }, h('button', { class: 'act', onclick: function () { api('/api/hosted/refresh', { method: 'POST' }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Check for tools')) : null,
-      h('details', { class: 'muted' }, h('summary', null, 'Advanced: use a different hosted tools address'),
-        h('div', { class: 'row', style: 'margin:0.4rem 0' }, hostedUrl, h('button', { class: 'act quiet', onclick: function () { save({ hosted: { url: hostedUrl.value.trim() } }); } }, 'Save address'))),
-      hostedOn ? h('p', { class: 'muted' }, hs.reachable === false ? 'Could not reach the hosted tools. Local use is not affected.' : hs.reachable ? 'Connected. ' + (hs.capabilities || []).length + ' tool(s) available' + (al ? '. ' + (hs.signedIn ? 'Signed in.' : al.remaining + ' of ' + al.limit + ' free runs left.') : '.') : 'Not checked yet.') : h('p', { class: 'muted' }, 'Off. Nothing is contacted.'),
+    adv.push(h('div', { class: 'skill-row', id: 'hosted-card' }, h('strong', null, 'Badgr hosted tools'),
+      h('p', { class: 'muted' }, 'Optional internet tools such as web search and page reading. Your local model still writes every answer, and local use never needs this. ' + (hostedOn ? (al ? (hs.signedIn ? 'Signed in.' : al.remaining + ' of ' + al.limit + ' free runs left.') : '') : 'Turn on Hosted tools above to use them.')),
       hs.signInRequired ? h('div', { class: 'banner' }, 'The free runs are used up. Sign in with Badgr to keep using hosted tools. Local use is not affected.') : null,
-      hostedOn ? h('div', { class: 'row', style: 'margin:0.4rem 0' },
-        hs.signedIn ? null : h('button', { class: 'act', onclick: function () { api('/api/hosted/sign-in', { method: 'POST' }).then(function (r) { window.location.href = r.url; }).catch(function (e) { alert(e.message); }); } }, 'Sign in with Badgr'),
-        hs.signedIn ? h('button', { class: 'act quiet', onclick: function () { api('/api/hosted/account-token', { method: 'DELETE' }).then(refresh); } }, 'Sign out') : null) : null,
-      hostedOn && !hs.signedIn ? h('details', { class: 'muted' }, h('summary', null, 'Use an access token instead'),
-        h('div', { class: 'row', style: 'margin:0.4rem 0' }, tokenBox, h('button', { class: 'act quiet', onclick: function () { if (!tokenBox.value) return; api('/api/hosted/account-token', { method: 'PUT', body: { token: tokenBox.value } }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Save token'))) : null));
-    caps.capabilities.forEach(function (c) {
-      var extra = null;
-      if (c.id === 'web_search') {
-        var addr = box('SearXNG address', s.searxngUrl);
-        extra = [h('p', { class: 'muted' }, s.searxngUrl ? 'Searches go to your SearXNG at ' + s.searxngUrl + '.' : 'Needs a SearXNG address before it can search. SearXNG is a free search server you run yourself, and its settings.yml must list json under search.formats.'),
-          h('div', { class: 'row', style: 'margin:0.4rem 0' }, addr, h('button', { class: 'act quiet', onclick: function () { save({ searxngUrl: addr.value.trim() }); } }, 'Save address'))];
-      }
-      if (c.id === 'web_read_page') {
-        var sites = box('Sites the page reader may open', ((s.capabilityHosts || {}).web_read_page || []).join(', '), '24rem');
-        extra = [h('p', { class: 'muted' }, 'Reads only the sites you list here, separated by commas. Private addresses are always refused.'),
-          h('div', { class: 'row', style: 'margin:0.4rem 0' }, sites, h('button', { class: 'act quiet', onclick: function () {
-            var hosts = sites.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean);
-            var ch = Object.assign({}, s.capabilityHosts || {}); ch.web_read_page = hosts; save({ capabilityHosts: ch }); } }, 'Save sites'))];
-      }
-      nodes.push(h('section', { class: 'card' },
-        h('div', { class: 'row' }, h('h2', { style: 'margin:0' }, SKILL_NAMES[c.id] || c.title || c.id), c.enabled ? pill('On', 'ok') : pill('Off', 'neutral'), c.source === 'extension' ? pill('Installed by you', 'neutral') : null, c.source === 'hosted' ? pill('Hosted', 'neutral') : null),
-        h('p', { class: 'sub' }, c.description),
-        h('p', { class: 'muted' }, 'Permissions: ' + (c.permissionNotes.length ? c.permissionNotes.join('; ') : 'None')),
-        extra,
-        h('button', { class: 'act' + (c.enabled ? ' quiet' : ''), onclick: function () {
-          if (c.enabled || confirm('Turn on ' + (SKILL_NAMES[c.id] || c.title || c.id) + '? It will be allowed: ' + (c.permissionNotes.join('; ') || 'nothing beyond its own work') + '.')) action('/api/capabilities/' + c.id + (c.enabled ? '/disable' : '/enable'), 'POST'); } }, c.enabled ? 'Turn off' : 'Turn on')));
-    });
-    var extCb = h('input', { type: 'checkbox', id: 'ext' }); extCb.checked = !!s.extensionsEnabled;
-    extCb.addEventListener('change', function () { api('/api/settings', { method: 'PUT', body: { extensionsEnabled: extCb.checked } }).then(function (r) { if (r.restartRequired) alert('Restart Badgr Local for this change to take effect.'); refresh(); }).catch(function (e) { extCb.checked = !extCb.checked; alert(e.message); }); });
-    var iso = s.extensionIsolation;
-    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Community extensions'),
-      h('p', { class: 'sub' }, 'Extend what your local AI can do with skills you install yourself. They run in a separate process with no network, no access to your files, no programs and none of your keys.'),
-      h('p', { class: 'muted' }, iso && iso.ok === false ? 'Not available on this computer: ' + iso.reason + '. Extensions need Linux with user namespaces.' : 'Off by default. Takes effect after a restart.'),
-      h('div', null, h('label', { for: 'ext' }, extCb, ' Allow installed extensions')),
-      caps.loadErrors.length ? h('div', { class: 'banner' }, 'Could not load: ' + caps.loadErrors.map(function (e) { return e.file + ' (' + e.message + ')'; }).join('; ')) : null));
+      h('div', { class: 'row' }, hostedUrl, h('button', { class: 'act quiet', onclick: function () { save({ hosted: { url: hostedUrl.value.trim() } }); } }, 'Save address'),
+        hostedOn ? h('button', { class: 'act quiet', onclick: function () { api('/api/hosted/refresh', { method: 'POST' }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Check for tools') : null,
+        hostedOn && !hs.signedIn ? h('button', { class: 'act', onclick: function () { api('/api/hosted/sign-in', { method: 'POST' }).then(function (r) { window.location.href = r.url; }).catch(function (e) { alert(e.message); }); } }, 'Sign in with Badgr') : null,
+        hostedOn && hs.signedIn ? h('button', { class: 'act quiet', onclick: function () { api('/api/hosted/account-token', { method: 'DELETE' }).then(refresh); } }, 'Sign out') : null),
+      hostedOn && !hs.signedIn ? h('div', { class: 'row', style: 'margin-top:0.4rem' }, tokenBox, h('button', { class: 'act quiet', onclick: function () { if (!tokenBox.value) return; api('/api/hosted/account-token', { method: 'PUT', body: { token: tokenBox.value } }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Use access token')) : null));
 
     // Try a task with the turned-on skills.
     var installed = (o.ollama.installed || []).map(function (m) { return m.name; });
@@ -603,21 +783,27 @@
       result.appendChild(h('pre', null, t.reply || '(empty reply)'));
     }
     paint();
-    var go = h('button', { class: 'act', disabled: enabled.length === 0 || !skillTest.model, title: enabled.length === 0 ? 'Turn on a skill above first.' : '', onclick: function () {
+    var go = h('button', { class: 'act', disabled: enabled.length === 0 || !skillTest.model, title: enabled.length === 0 ? 'Turn on a skill first.' : '', onclick: function () {
       skillTest.busy = true; skillTest.out = null; paint();
       api('/api/skills/test', { method: 'POST', body: { model: skillTest.model, prompt: skillTest.prompt } })
         .then(function (r) { skillTest.out = r; }).catch(function (e) { skillTest.out = { error: e.message }; })
         .then(function () { skillTest.busy = false; paint(); });
     } }, 'Run test');
-    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Test your skills'),
-      h('p', { class: 'sub' }, 'Enter a task to try your model with the skills that are on. It runs on this computer only and never uses the paid backup.'),
+    adv.push(h('div', { class: 'skill-row', id: 'skill-test' }, h('strong', null, 'Test your skills'),
+      h('p', { class: 'muted' }, 'Try a task with the skills that are on. It runs on this computer only and never uses the paid backup.'),
       installed.length === 0 ? h('p', { class: 'muted' }, 'No model is installed yet. Download one in Models.') : [
-        enabled.length === 0 ? h('div', { class: 'banner' }, 'No skill is on yet. Turn one on above to try it.') : h('p', { class: 'muted' }, 'On: ' + enabled.map(function (c) { return SKILL_NAMES[c.id] || c.title || c.id; }).join(', ') + '.'),
+        enabled.length === 0 ? h('div', { class: 'banner' }, 'No skill is on yet. Turn one on to try it.') : null,
         task, h('div', { class: 'row', style: 'margin-top:0.5rem' }, modelSel, go), result]));
+    var det = h('details', { class: 'card', id: 'skills-advanced' }, h('summary', null, 'Advanced settings'), adv);
+    if (skillsAdvancedOpen) det.setAttribute('open', '');
+    det.addEventListener('toggle', function () { skillsAdvancedOpen = det.open; });
+    nodes.push(det);
     return nodes;
   }
+  var skillsAdvancedOpen = false;
+  var skillsWhyOpen = {};
 
-  // Playground: chat with a local model, with optional Search and Research. Runs on this computer and is free.
+  // Chat: talk to a local model. Skills are chosen automatically. Runs on this computer and is free.
   // Streams the Playground answer: words are shown as they arrive, then the skills that ran and their sources.
   function streamPlayground(url, body, signal, onText) {
     return fetch(url, { method: 'POST', headers: { 'X-Badgr-Local': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ stream: true }, body)), signal: signal }).then(function (r) {
@@ -639,7 +825,7 @@
             if (o.error) { var err = new Error(o.error.message || 'The local model stopped.'); err.partial = out.reply; throw err; }
             var ch = o.choices && o.choices[0];
             if (ch && ch.delta && ch.delta.content) { if (first === null) first = Date.now() - t0; out.reply += ch.delta.content; onText(out.reply); }
-            if (o.badgr) { out.skills = o.badgr.tools || []; out.sources = o.badgr.sources || []; }
+            if (o.badgr) { out.skills = o.badgr.tools || []; out.sources = o.badgr.sources || []; out.unlistedLinks = o.badgr.unlistedLinks || []; }
             if (o.usage) out.usage = o.usage;
           }
           return pump();
@@ -652,142 +838,152 @@
       });
     });
   }
-  var play = { live: '', model: '', messages: [], search: false, research: false, busy: false, error: null, draft: '', ctl: null, startedAt: 0, timer: null, canRetry: false, paint: null };
+  var play = { live: '', model: '', messages: [], busy: false, error: null, draft: '', ctl: null, startedAt: 0, timer: null, canRetry: false, paint: null };
   function renderPlayground(r) {
     var installed = (r.overview.ollama.installed || []).map(function (m) { return m.name; });
     var loaded = (r.overview.ollama.loaded || []).map(function (m) { return m.name; });
     if (!play.model || installed.indexOf(play.model) < 0) play.model = loaded[0] || installed[0] || '';
     if (setupActive(r.overview) || (!r.overview.runtime.apiReady && (r.overview.runtime.setup || {}).phase === 'failed')) return [setupCard(r.overview)];   // stays up until the model has answered a real request
     if (installed.length === 0) return [statusCard(r.overview), onboardingCard(r.overview), h('section', { class: 'card' }, h('h2', null, 'Playground'), h('p', { class: 'sub' }, 'Download a model to start chatting. Choose one under Get started above, or open Models.'), h('button', { class: 'act', onclick: function () { show('workloads', 'models'); } }, 'Open Models'))];
+    var readyScreen = readyCard(r); if (readyScreen) return [readyScreen];
     var caps = {}; r.caps.capabilities.forEach(function (c) { caps[c.id] = c; });
+    var autoSkills = !!(r.settings && r.settings.automaticCapabilities);
+    var supportOf = {}; (r.overview.ollama.installed || []).forEach(function (m) { supportOf[m.name] = m.toolSupport; });
+    function skillsState() { return skillsStateFor(autoSkills, supportOf[play.model]); }
+    function paintSkillsLine() { var el = document.getElementById('skills-line'); if (!el) return; var st = skillsState(); el.textContent = st.text; el.title = st.title; }
     var log = h('div', { id: 'play-log', 'aria-live': 'polite' });
     var hostedNote = h('div', { id: 'hosted-note' });
     var skillStatus = h('div', { id: 'skill-status', 'aria-live': 'polite' });
-    // One plain line each for Search and Research: off, ready (and which kind), or out of free runs.
-    function statusFor(kind) {
-      var label = kind === 'research' ? 'Research' : 'Search';
-      var sets = setsFor(kind);
-      var local = sets[0].every(function (id) { return caps[id] && caps[id].enabled; });
-      var hostedSet = sets[1].every(function (id) { return caps[id] && caps[id].enabled; });
+    // Skills are automatic, so Chat says nothing about them unless search cannot work. Then it is one calm line: Try again, Details,
+    // and (only if the user switched the online fallback off themselves) a way to turn it back on. Provider errors live under Details.
+    var PRIVACY_NOTE = 'Web searches and page addresses can go to an online provider (Jarvoss) when search on this computer cannot answer. Your messages and files stay on this computer.';
+    var detailsOpen = false;
+    function searchProblem() {
+      var local = caps.web_search && caps.web_search.enabled;
       var hs = play.hosted || (r.hosted || {});
-      var hostedAvail = sets[1].every(function (id) { return caps[id]; });
-      if (local) return { text: label + ' is ready: using your own search server. Free and unlimited.', tone: 'ok' };
-      if (hostedSet) {
-        var al = (r.hosted && r.hosted.allowance) || {};
-        if ((play.hosted && play.hosted.allowance) || al.limit) al = (play.hosted && play.hosted.allowance) || al;
-        if (r.hosted && r.hosted.signedIn) return { text: label + ' is ready: Badgr hosted tools, signed in.', tone: 'ok' };
-        if (hs.signInRequired || al.remaining === 0) return { text: label + ' is out of free hosted runs (' + (al.limit || 5) + ' of ' + (al.limit || 5) + ' used). Sign in to keep searching. Chatting and local skills still work.', tone: 'warn', signIn: true };
-        return { text: label + ' is ready: Badgr hosted tools, ' + (al.remaining !== undefined ? al.remaining + ' of ' + al.limit + ' free runs left' : 'free runs available') + '.', tone: 'ok' };
+      var hostedSkillOff = !!(caps.hosted_web_search && !caps.hosted_web_search.enabled);
+      var hostedOff = !(r.hosted && r.hosted.enabled) || hostedSkillOff;
+      if (local && r.search && r.search.health && r.search.line.tone !== 'ok') return { details: r.search.line.text, offerOnline: hostedOff };
+      if (!local && caps.hosted_web_search && caps.hosted_web_search.enabled) {
+        var al = (play.hosted && play.hosted.allowance) || (r.hosted && r.hosted.allowance) || {};
+        if (!(r.hosted && r.hosted.signedIn) && (hs.signInRequired || al.remaining === 0)) return { details: 'The free online search runs are used up. Sign in to keep searching online.', signIn: true };
       }
-      if (hostedAvail || sets[0].every(function (id) { return caps[id]; })) return { text: label + ' is off. Tick it to turn it on; you will be asked first.', tone: 'neutral' };
-      return { text: label + ' is not available here. Turn on Badgr hosted tools under Capabilities, or add a search server address in Settings.', tone: 'neutral' };
+      return null;
     }
     function paintStatus() {
       skillStatus.replaceChildren();
-      ['search', 'research'].forEach(function (kind) {
-        var st = statusFor(kind);
-        skillStatus.appendChild(h('p', { class: 'muted', id: 'skill-' + kind }, pill(st.tone === 'ok' ? 'Ready' : st.tone === 'warn' ? 'Used up' : 'Off', st.tone), ' ' + st.text, st.signIn ? h('span', null, ' ', h('button', { class: 'act', onclick: function () { api('/api/hosted/sign-in', { method: 'POST' }).then(function (x) { window.location.href = x.url; }).catch(function (e) { play.error = e.message; paintLog(); }); } }, 'Sign in')) : null));
-      });
+      var st = searchProblem();
+      if (!st) return;
+      var detail = h('div', { class: 'muted', id: 'skill-search-details' }, h('p', null, st.details), h('p', null, PRIVACY_NOTE));
+      detail.hidden = !detailsOpen;
+      var toggle = h('button', { class: 'act quiet', id: 'skill-search-details-btn', 'aria-expanded': String(detailsOpen), onclick: function () { detailsOpen = !detailsOpen; detail.hidden = !detailsOpen; toggle.setAttribute('aria-expanded', String(detailsOpen)); } }, 'Details');
+      skillStatus.appendChild(h('p', { class: 'muted', id: 'skill-search' }, 'Web search is unavailable. ',
+        st.signIn ? h('button', { class: 'act', onclick: function () { api('/api/hosted/sign-in', { method: 'POST' }).then(function (x) { window.location.href = x.url; }).catch(function (e) { play.error = e.message; paintLog(); }); } }, 'Sign in')
+          : h('button', { class: 'act', id: 'skill-search-retry', onclick: function () { api('/api/search/check', { method: 'POST' }).then(function (x) { r.search = x; paintNote(); }).catch(function (e) { play.error = e.message; paintLog(); }); } }, 'Try again'),
+        ' ', toggle,
+        st.offerOnline ? h('span', null, ' ', h('button', { class: 'act quiet', id: 'skill-search-online', onclick: function () { api('/api/search/approve-hosted', { method: 'POST' }).then(function () { window.location.reload(); }).catch(function (e) { play.error = e.message; paintLog(); }); } }, 'Turn on online search')) : null));
+      skillStatus.appendChild(detail);
     }
     function paintNote() {
       paintStatus();
       hostedNote.replaceChildren();
-      var on = r.hosted && r.hosted.enabled;
-      if (!on) return;
-      var a = (play.hosted && play.hosted.allowance) || r.hosted.allowance;
-      if ((play.hosted && play.hosted.signInRequired) || r.hosted.signInRequired) { hostedNote.appendChild(h('div', { class: 'banner' }, 'The free hosted runs are used up. Sign in under Capabilities to keep using hosted tools. Chatting and local skills still work.')); return; }
-      if (a) hostedNote.appendChild(h('p', { class: 'muted', id: 'hosted-left' }, (r.hosted.signedIn ? 'Signed in. ' : a.remaining + ' of ' + a.limit + ' free hosted runs left. ') + 'A research task can use up to ' + r.hosted.maxCallsPerTask + '.'));
-    }
-    function stageText() {
-      var kind = play.research ? 'research' : play.search ? 'search' : null;
-      return kind === 'research' ? 'Searching the web, reading sources and writing the answer on your computer' : kind === 'search' ? 'Searching the web and writing the answer on your computer' : 'Writing the answer on your computer';
+      if (!(r.hosted && r.hosted.enabled)) return;
+      if ((play.hosted && play.hosted.signInRequired) || r.hosted.signInRequired) hostedNote.appendChild(h('div', { class: 'banner' }, 'The free online search runs are used up. Sign in under Skills to keep searching online. Chatting and your other skills still work.'));
     }
     function busyText() {
       var sec = Math.max(0, Math.round((Date.now() - play.startedAt) / 1000));
       var slow = sec >= 30 ? ' This is taking a while; a larger model or a computer short on memory is slower. You can stop it.' : '';
-      return stageText() + '\u2026 ' + sec + 's.' + slow;
+      return (skillsState().text === 'Skills: Automatic' ? 'Working on your answer on your computer' : 'Writing the answer on your computer') + '\u2026 ' + sec + 's.' + slow;
     }
+    // "3.8s latency | 0.6s first token | 36.5 tok/s", from this answer's own measurements only.
     function perfText(m) {
       if (!m.perf) return '';
-      var q = ''; (r.overview.ollama.installed || []).forEach(function (x) { if (x.name === m.model && x.quantization && m.model.indexOf(x.quantization) < 0) q = ' ' + x.quantization; });
-      var bits = [(m.model || '') + q];
-      if (m.perf.ttftMs != null) bits.push('first word ' + (m.perf.ttftMs / 1000).toFixed(1) + 's');
-      if (m.perf.tokensPerSecond) bits.push(m.perf.tokensPerSecond + ' tokens/s overall');
-      if (m.perf.latencyMs !== null && m.perf.latencyMs !== undefined) bits.push((m.perf.latencyMs / 1000).toFixed(1) + 's');
-      return ' \u00b7 ' + bits.join(' \u00b7 ');
+      var bits = [];
+      if (m.perf.latencyMs != null) bits.push((m.perf.latencyMs / 1000).toFixed(1) + 's latency');
+      if (m.perf.ttftMs != null) bits.push((m.perf.ttftMs / 1000).toFixed(1) + 's first token');
+      if (m.perf.tokensPerSecond) bits.push(m.perf.tokensPerSecond + ' tok/s');
+      return bits.join(' | ');
     }
-    function uniqueSkills(list) {
-      var seen = {}, order = [];
-      list.forEach(function (k) { var n = (SKILL_NAMES[k.name] || k.name) + (k.ok ? '' : ' (failed)'); if (!seen[n]) { seen[n] = 0; order.push(n); } seen[n] += 1; });
-      return order.map(function (n) { return seen[n] > 1 ? n + ' \u00d7' + seen[n] : n; }).join(', ');
+    // "\u2713 Searched the web \u00b7 Read 3 pages": what actually ran, in plain words.
+    function skillLine(list) {
+      var search = 0, read = 0, other = {}, order = [], failed = [];
+      list.forEach(function (k) {
+        var nm = String(k.name), label = SKILL_NAMES[nm] || nm;
+        if (!k.ok) { if (!/web_search$/.test(nm) && failed.indexOf(label) < 0) failed.push(label); return; }
+        if (/web_search$/.test(nm)) search++; else if (/web_read_page$/.test(nm)) read++;
+        else { if (!other[label]) { other[label] = 0; order.push(label); } other[label]++; }
+      });
+      var parts = [];
+      if (search) parts.push('Searched the web');
+      if (read) parts.push('Read ' + read + (read === 1 ? ' page' : ' pages'));
+      order.forEach(function (n) { parts.push('Used ' + n); });
+      var out = parts.length ? '\u2713 ' + parts.join(' \u00b7 ') : '';
+      if (failed.length) out += (out ? ' \u00b7 ' : '') + 'Could not use ' + failed.join(', ');
+      return out;
     }
     function hostedUsed(m) { return (m.skills || []).filter(function (k) { return k.ok && String(k.name).indexOf('hosted_') === 0; }).length; }
+    function sourceChip(u) {
+      if (!/^https?:\/\//i.test(u)) return h('span', { class: 'muted' }, u);
+      var host = u; try { host = new URL(u).hostname.replace(/^www\./, ''); } catch (e) { /* show the address */ }
+      return h('a', { class: 'srcchip', href: u, target: '_blank', rel: 'noopener noreferrer', title: u }, host);
+    }
+    var openAnswerDetails = {}, openDiag = {};
+    // One calm line when every search provider failed for an answer. The provider text stays hidden until Details is clicked.
+    function searchFailNotice(m, idx) {
+      var list = m.skills || [];
+      var failedSearch = list.filter(function (k) { return !k.ok && /web_search$/.test(String(k.name)); });
+      var okSearch = list.some(function (k) { return k.ok && /web_search$/.test(String(k.name)); });
+      if (!failedSearch.length || okSearch) return null;
+      var detail = h('div', { class: 'muted answer-search-details' }, h('p', null, String(failedSearch[0].error || failedSearch[0].note || (r.search && r.search.line && r.search.line.text) || 'No search service answered.')), h('p', null, PRIVACY_NOTE));
+      detail.hidden = !openAnswerDetails[idx];
+      var tg = h('button', { class: 'act quiet answer-search-details-btn', 'aria-expanded': String(!!openAnswerDetails[idx]), onclick: function () { openAnswerDetails[idx] = !openAnswerDetails[idx]; detail.hidden = !openAnswerDetails[idx]; tg.setAttribute('aria-expanded', String(!!openAnswerDetails[idx])); } }, 'Details');
+      var isLast = idx === play.messages.length - 1;
+      return h('div', { class: 'muted answer-search-failed' }, h('p', null, 'I couldn\u2019t search the web right now. ',
+        isLast && !play.busy ? h('button', { class: 'act answer-search-retry', onclick: function () { play.messages.pop(); run(); } }, 'Try again') : null, ' ', tg), detail);
+    }
     function paintLog() {
       paintNote();
       log.replaceChildren();
       hero.hidden = play.messages.length > 0 || play.busy;
-      play.messages.forEach(function (m) {
+      play.messages.forEach(function (m, idx) {
         if (m.role !== 'assistant') { log.appendChild(h('div', { class: 'msg user' }, h('div', { class: 'bubble' }, m.content))); return; }
-        var meta = 'Local \u00b7 Free' + perfText(m) + (hostedUsed(m) ? ' \u00b7 ' + hostedUsed(m) + ' of your free hosted runs' : '');
-        log.appendChild(h('div', { class: 'msg bot' }, h('div', { class: 'bubble' }, m.content),
-          m.skills && m.skills.length ? h('div', { class: 'skillbadge' }, '\u2726 Used ' + uniqueSkills(m.skills)) : null,
-          m.sources && m.sources.length ? h('div', { class: 'src', id: 'play-sources' }, h('span', { class: 'muted' }, 'Sources: '), m.sources.map(function (u) { return /^https?:\/\//i.test(u) ? h('a', { href: u, target: '_blank', rel: 'noopener noreferrer' }, u) : h('span', { class: 'muted' }, u); })) : null,
-          h('p', { class: 'meta' }, meta)));
+        var line = skillLine(m.skills || []), meta = perfText(m) + (hostedUsed(m) ? (perfText(m) ? ' | ' : '') + hostedUsed(m) + ' of your free hosted runs' : '');
+        // The answer is shown as Markdown. Which skills ran and where the words came from sit under Details, so the answer reads cleanly.
+        var bubble = h('div', { class: 'bubble md' }); bubble.innerHTML = badgrMarkdown(m.content);
+        var diag = [line ? h('div', { class: 'skillbadge' }, line) : null,
+          m.unlistedLinks && m.unlistedLinks.length ? h('p', { class: 'muted unlisted-links' }, 'Badgr did not get ' + (m.unlistedLinks.length === 1 ? 'this link' : 'these links') + ' from a search or a page, so check ' + (m.unlistedLinks.length === 1 ? 'it' : 'them') + ' before you trust ' + (m.unlistedLinks.length === 1 ? 'it' : 'them') + ': ' + m.unlistedLinks.join(', ')) : null,
+          m.sources && m.sources.length ? h('div', { class: 'src', id: 'play-sources' }, m.sources.map(sourceChip)) : null];
+        var hasDiag = diag.some(Boolean), diagOpen = !!openDiag[idx];
+        var diagBody = h('div', { class: 'msg-details', id: 'play-details-' + idx }, diag); diagBody.hidden = !diagOpen;
+        var diagBtn = hasDiag ? h('button', { class: 'act quiet answer-details-btn', 'aria-expanded': String(diagOpen), onclick: function () { openDiag[idx] = !openDiag[idx]; paintLog(); } }, 'Details') : null;
+        log.appendChild(h('div', { class: 'msg bot' }, h('div', { class: 'who' }, 'Badgr'),
+          bubble,
+          diagBtn, diagBody,
+          searchFailNotice(m, idx),
+          meta ? h('p', { class: 'meta', title: 'tok/s is the output tokens over the whole answer time (tokens/s overall)' }, meta) : null));
       });
-      if (play.busy && play.live) log.appendChild(h('div', { class: 'msg bot' }, h('div', { class: 'bubble', id: 'play-live' }, play.live), h('p', { class: 'meta' }, 'Local \u00b7 Free \u00b7 writing\u2026')));
+      if (play.busy && play.live) log.appendChild(h('div', { class: 'msg bot' }, h('div', { class: 'who' }, 'Badgr'), h('div', { class: 'bubble', id: 'play-live' }, play.live), h('p', { class: 'meta' }, 'writing\u2026')));
       if (play.busy) {
         log.appendChild(h('div', { class: 'row', id: 'play-busy', style: 'color:var(--mute)' }, h('span', { class: 'muted dots', id: 'play-busy-text' }, busyText()),
           h('button', { class: 'act quiet', id: 'play-stop', onclick: function () { if (play.ctl) play.ctl.abort(); } }, 'Stop')));
       }
       if (play.error) log.appendChild(h('div', { class: 'banner' }, play.error, play.canRetry ? h('span', null, ' ', h('button', { class: 'act', id: 'play-retry', onclick: function () { run(); } }, 'Try again')) : null));
     }
-    // Local skills come first (free, unlimited, nothing leaves this computer). Hosted skills are used only when the local ones are not on.
-    function setsFor(kind) { return kind === 'research' ? [['web_search', 'web_read_page'], ['hosted_web_search', 'hosted_web_read_page']] : [['web_search'], ['hosted_web_search']]; }
-    function isReady(kind) { return setsFor(kind).some(function (set) { return set.every(function (id) { return caps[id] && caps[id].enabled; }); }); }
-    function choose(kind) {
-      var registered = setsFor(kind).filter(function (set) { return set.every(function (id) { return caps[id]; }); });
-      if (registered.length > 1 && !(r.settings && r.settings.searxngUrl)) return registered[1];   // no local search server set up: offer the hosted tools
-      return registered[0] || setsFor(kind)[0];
-    }
-    function need(ids) { return ids.filter(function (id) { return !caps[id] || !caps[id].enabled; }); }
-    function turnOn(ids, done) {
-      var chain = Promise.resolve();
-      ids.forEach(function (id) {
-        var c = caps[id];
-        if (!c) { chain = chain.then(function () { throw new Error('This skill is not available on this computer.'); }); return; }
-        chain = chain.then(function () {
-          var left = c.source === 'hosted' && r.hosted && r.hosted.allowance ? ' You have ' + r.hosted.allowance.remaining + ' of ' + r.hosted.allowance.limit + ' free hosted runs left, and one research task can use several.' : '';
-          if (!confirm('Turn on ' + (SKILL_NAMES[id] || c.title || id) + '? It will be allowed: ' + (c.permissionNotes.join('; ') || 'nothing beyond its own work') + '.' + left)) throw new Error('cancelled');
-          return api('/api/capabilities/' + id + '/enable', { method: 'POST' }).then(function (x) { caps[id] = x.capability; });
-        });
-      });
-      chain.then(function () { done(true); }, function (e) { if (e.message !== 'cancelled') play.error = e.message; done(false); });
-    }
-    var searchCb = h('input', { type: 'checkbox', id: 'play-search' }); searchCb.checked = play.search;
-    var researchCb = h('input', { type: 'checkbox', id: 'play-research' }); researchCb.checked = play.research;
-    function toggle(cb, key, kind, other, otherKey) {
-      cb.addEventListener('change', function () {
-        play.error = null;
-        if (!cb.checked) { play[key] = false; paintLog(); return; }
-        turnOn(isReady(kind) ? [] : need(choose(kind)), function (ok) { cb.checked = ok; play[key] = ok; if (ok && other) { other.checked = false; play[otherKey] = false; } paintLog(); });
-      });
-    }
-    toggle(searchCb, 'search', 'search', researchCb, 'research');
-    toggle(researchCb, 'research', 'research', searchCb, 'search');
-    var hero = h('div', { class: 'hero' }, h('h3', null, 'What can I help you with?'), h('p', null, 'Your AI, running locally.'), h('div', { class: 'chips' }, [['Research the web', 'Research the latest news on '], ['Find products', 'Find the best-reviewed products for '], ['Write code', 'Write a function that '], ['Analyse websites', 'Read and summarise this page: ']].map(function (c) { return h('button', { class: 'chip', onclick: function () { box.value = c[1]; play.draft = c[1]; box.focus(); } }, c[0]); })));
+    var hero = h('div', { class: 'hero' }, h('h3', null, 'What can I help you with?'), h('p', null, 'Test your local model and skills before connecting an app.'), h('div', { class: 'chips' }, [['Research the web', 'Research the latest news on '], ['Find products', 'Find the best-reviewed products for '], ['Write code', 'Write a function that '], ['Analyse websites', 'Read and summarise this page: ']].map(function (c) { return h('button', { class: 'chip', onclick: function () { box.value = c[1]; play.draft = c[1]; box.focus(); } }, c[0]); })));
     var modelSel = h('select', { 'aria-label': 'Model' }, installed.map(function (n) { var op = h('option', { value: n }, n); if (n === play.model) op.selected = true; return op; }));
-    modelSel.addEventListener('change', function () { play.model = modelSel.value; });
-    var box = h('textarea', { 'aria-label': 'Message', rows: '2', placeholder: 'Ask anything' }); box.value = play.draft;
+    modelSel.addEventListener('change', function () { play.model = modelSel.value; paintSkillsLine(); });
+    var box = h('textarea', { 'aria-label': 'Message', rows: '2', placeholder: 'Ask anything...' }); box.value = play.draft;
     box.addEventListener('input', function () { play.draft = box.value; });
     function run() {
       play.busy = true; play.error = null; play.canRetry = false; play.startedAt = Date.now(); play.ctl = new AbortController();
       clearInterval(play.timer);
       play.timer = setInterval(function () { var t = document.getElementById('play-busy-text'); if (t) t.textContent = busyText(); }, 1000);
       play.paint();
-      var body = { model: play.model, search: play.search, research: play.research, messages: play.messages.map(function (m) { return { role: m.role, content: m.content }; }) };
+      // No search or research flags: the server picks skills itself when automatic selection is on.
+      var body = { model: play.model, messages: play.messages.map(function (m) { return { role: m.role, content: m.content }; }) };
       play.live = '';
       streamPlayground('/api/playground', body, play.ctl.signal, function (t) { play.live = t; play.paint(); })
-        .then(function (x) { play.live = ''; play.messages.push({ role: 'assistant', content: x.reply || '(empty reply)', skills: x.skills, sources: x.sources, hosted: x.hosted, perf: x.perf, model: x.model }); play.hosted = x.hosted; })
+        .then(function (x) { play.live = ''; play.messages.push({ role: 'assistant', content: x.reply || '(empty reply)', skills: x.skills, sources: x.sources, unlistedLinks: x.unlistedLinks, hosted: x.hosted, perf: x.perf, model: x.model }); play.hosted = x.hosted; })
         .catch(function (e) {
           if (play.live) { play.messages.push({ role: 'assistant', content: play.live, skills: [], sources: [], model: play.model }); play.live = ''; }
           if (e && e.name === 'AbortError') { play.error = 'Stopped. Nothing more is being generated.'; play.canRetry = true; }
@@ -803,23 +999,126 @@
     }
     var sendBtn = h('button', { class: 'send', 'aria-label': 'Send', title: 'Send', onclick: send }, '\u2191');
     box.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
-    var clearBtn = h('button', { class: 'newchat', onclick: function () { play.messages = []; play.error = null; paintLog(); } }, 'New chat');
+    var connectBtn = h('button', { class: 'act', id: 'connect-api', title: 'Connect Open WebUI, OpenClaw or your own app to this local AI', onclick: function () { focusApps = true; show('overview', 'summary'); } }, 'Connect an app');
+    var clearBtn = h('button', { class: 'newchat', id: 'new-chat', onclick: function () { play.messages = []; play.error = null; paintLog(); } }, '+ New chat');
     // The page can be redrawn while a request is running. The request must finish by painting the chat that is on screen now, not the one it started in.
     play.paint = paintLog;
     paintLog();
-    var o = r.overview, perf = null;
-    for (var q = play.messages.length - 1; q >= 0; q--) if (play.messages[q].perf && play.messages[q].perf.tokensPerSecond) { perf = play.messages[q].perf.tokensPerSecond; break; }
-    var mem = o.machine && o.machine.memory && o.machine.memory.totalBytes ? (o.machine.memory.totalBytes / 1073741824).toFixed(1) + ' GB RAM' : null;
-    var foot = h('div', { class: 'pg-foot', id: 'play-foot' }, h('span', null, h('b', null, 'Local inference')), perf ? h('span', null, h('b', null, perf), ' tok/s') : null, mem ? h('span', null, h('b', null, mem.split(' ')[0]), ' GB RAM') : null, h('span', null, h('b', null, '$0.00'), ' cloud cost'));
+    var facts = machineFacts(r.overview), ram = facts.ram, gpuText = facts.gpu;
+    var foot = h('div', { class: 'pg-foot', id: 'play-foot' }, h('span', null, h('span', { class: 'dot' }), 'Local'), h('span', null, 'RAM ', h('b', null, ram)), h('span', null, 'GPU: ', h('b', null, gpuText)), h('span', null, 'Cost ', h('b', null, '$0.00')), h('a', { id: 'earn-link', href: 'https://aibadgr.com/earn', target: '_blank', rel: 'noopener', title: 'Offer your spare GPU or CPU to Badgr. Eligibility and payout terms are shown before you start.' }, 'Earn with your GPU'));
     return [h('div', { class: 'pg' },
-      h('div', { class: 'pg-bar' }, modelSel, h('span', { class: 'pg-rt' }, (o.runtime && o.runtime.label) || 'llama.cpp')),
+      h('div', { class: 'pg-bar' }, modelSel, h('span', { class: 'spacer' }), connectBtn, clearBtn),
       hero, log,
-      h('div', { class: 'composer' }, box, h('div', { class: 'tools' }, h('label', { for: 'play-search' }, searchCb, ' Search'), h('label', { for: 'play-research' }, researchCb, ' Research'), h('span', { class: 'spacer' }), clearBtn, sendBtn)),
+      h('div', { class: 'composer' }, box, h('div', { class: 'tools' }, h('a', { class: 'skills-line', id: 'skills-line', href: '#skills', title: skillsState().title, onclick: function (e) { e.preventDefault(); show('ai-api', 'capabilities'); } }, skillsState().text), h('span', { class: 'spacer' }), sendBtn)),
       h('div', { class: 'pg-status' }, skillStatus, hostedNote),
-      h('p', { class: 'muted', id: 'play-privacy', style: 'text-align:center;margin:0;font-size:12.5px' }, r.hosted && r.hosted.enabled
-        ? 'Running on your computer. Free. Your messages and the answers stay on this computer. Because hosted tools are on, Search and Research can send the words they look up, or a page address, to Badgr hosted tools. Turn them off under Capabilities to keep everything local.'
-        : 'Running on your computer. Free. Nothing is sent to the cloud, and no account is needed.'),
+      null,
       foot)];
+  }
+
+  // ---- Models page: how this computer fits, the running model, what is downloaded, and what else would fit ----
+  var browseModels = false, manageOpen = {};
+  function tile(label, value, extra) { return h('div', { class: 'tile' }, h('div', { class: 'k' }, label), h('div', { class: 'v' }, value), extra || null); }
+  function renderModels(d, rq) {
+    var rt = d.runtime, m = d.machine, inst = d.ollama.installed || [], running = {};
+    (d.ollama.loaded || []).forEach(function (l) { running[l.name] = true; });
+    if (setupActive(d)) return [setupCard(d)];
+    var setupFailed = (rt.setup || {}).phase === 'failed';
+    var nodes = [h('div', { class: 'row', style: 'justify-content:space-between' }, h('h2', { class: 'page-title' }, 'Models'),
+      h('button', { class: 'act quiet', id: 'browse-models', onclick: function () { browseModels = !browseModels; refresh(); } }, browseModels ? 'Hide browse' : 'Browse models'))];
+    var total = m.memory.totalBytes, avail = m.memory.availableBytes, used = total != null && avail != null ? total - avail : null, gpu = m.gpus[0];
+    nodes.push(h('div', { class: 'tiles', id: 'fit-tiles' },
+      tile('RAM', used == null ? unavailable : gb(used) + ' / ' + gb(total), used == null ? null : h('progress', { max: String(total), value: String(used), 'aria-label': 'RAM in use', style: 'width:100%' })),
+      tile('GPU', gpu ? gpu.name + (gpu.memoryTotalMb != null ? ' (' + mb(gpu.memoryTotalMb) + ')' : '') : (m.accelerator === 'apple-silicon' ? 'Apple silicon (shared memory)' : 'None detected')),
+      tile('Storage', m.disk && m.disk.freeBytes != null ? gb(m.disk.freeBytes) + ' free' : unavailable)));
+    if (setupFailed && inst.length > 0) nodes.push(h('div', { class: 'banner', role: 'alert', id: 'setup-failed' }, 'Automatic setup stopped: ' + ((rt.setup || {}).error || 'unknown error') + ' ' + rt.help.recover + ' Choose a model below, or ', h('button', { class: 'act', id: 'setup-retry', onclick: function () { api('/api/setup/auto', { method: 'POST' }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Try again')));
+    if (browseModels) nodes.push(variantsCard(d));
+    if (inst.length === 0) { nodes.push(statusCard(d)); var first = onboardingCard(d); if (first) nodes.push(first); return nodes; }
+
+    var cur = rt.modelRunning ? inst.filter(function (x) { return x.name === rt.activeModel; })[0] : null;
+    var row = rt.modelRunning ? ((rq && rq.performance) || []).filter(function (p) { return p.model === rt.activeModel; })[0] : null;
+    var speed = row && row.medianDecodeTokensPerSecond != null ? row.medianDecodeTokensPerSecond + ' tok/s' : 'Speed: ' + unavailable;
+    var curBody;
+    if (rt.modelRunning) {
+      curBody = [h('div', { class: 'row', style: 'justify-content:space-between' }, h('strong', { id: 'current-name' }, rt.activeModel), h('span', { class: 'row' }, pill('Running', 'ok'),
+          h('button', { class: 'act quiet', id: 'stop-current', onclick: function () { action('/api/models/' + encodeURIComponent(rt.activeModel) + '/unload', 'POST'); } }, 'Stop'))),
+        h('div', { class: 'sub' }, [cur && cur.quantization, cur && cur.sizeBytes != null ? gb(cur.sizeBytes) : null].filter(Boolean).join(' \u00b7 ') || ' '),
+        h('div', { class: 'sub' }, [speed, rt.label].filter(Boolean).join(' \u00b7 '))];
+    } else {
+      curBody = [h('div', { class: 'row' }, h('strong', null, STAGE_LABEL[rt.stage] || rt.stage), pill('Stopped', 'neutral')),
+        h('p', { class: 'sub', id: 'stage-text' }, rt.stage === 'loading' ? 'Starting ' + rt.loadingModel + '. Large models can take a minute.' : rt.stage === 'error' ? rt.label + ' reported: ' + rt.error + ' ' + rt.help.recover : rt.stage === 'runtime_missing' ? rt.label + ' is not installed on this computer. ' + rt.help.install : 'No model is running. Start one below.'),
+        installButton(rt)];
+    }
+    if (rt.download) { curBody.push(progressBox(rt.download)); if (!fast) fast = setInterval(refresh, 1000); }
+    if (rt.failedDownload) curBody.push(h('div', { class: 'banner' }, 'The download of ' + rt.failedDownload.name + ' did not finish: ' + rt.failedDownload.error + ' Nothing is lost. Start it again and it continues from where it stopped.'));
+    nodes.push(h('section', { class: 'card', id: 'current-model' }, h('h2', { class: 'cap' }, 'Current model'), curBody));
+
+    var rows = [];
+    inst.forEach(function (mo) {
+      var on = !!running[mo.name], open = !!manageOpen[mo.name];
+      rows.push(h('tr', null, h('td', null, mo.name), h('td', null, gb(mo.sizeBytes)), h('td', null, on ? pill('Running', 'ok') : pill('Stopped', 'neutral')), h('td', null, toolPill(mo.toolSupport)),
+        h('td', null, h('div', { class: 'row' },
+          on ? h('button', { class: 'act quiet', onclick: function () { action('/api/models/' + encodeURIComponent(mo.name) + '/unload', 'POST'); } }, 'Stop') : h('button', { class: 'act', onclick: function () { action('/api/models/' + encodeURIComponent(mo.name) + '/load', 'POST'); } }, 'Start'),
+          h('button', { class: 'act quiet', 'aria-expanded': String(open), onclick: function () { manageOpen[mo.name] = !open; refresh(); } }, 'Manage')))));
+      if (open) rows.push(h('tr', null, h('td', { colspan: '5' }, h('div', { class: 'row' },
+        h('span', { class: 'muted' }, [mo.quantization, mo.estimatedMemoryBytes == null ? null : '~' + gb(mo.estimatedMemoryBytes) + ' memory (estimate)', fitText(mo.fit)].filter(Boolean).join(' \u00b7 ')),
+        h('button', { class: 'act quiet', onclick: function () { testModel(mo.name); } }, 'Test'),
+        h('button', { class: 'act danger', onclick: function () { if (confirm('Remove ' + mo.name + ' from ' + rt.label + '? This deletes the downloaded model.')) action('/api/models/' + encodeURIComponent(mo.name), 'DELETE'); } }, 'Remove')))));
+    });
+    nodes.push(h('section', { class: 'card', id: 'downloaded-models' }, h('h2', { class: 'cap' }, 'Downloaded models'),
+      h('table', null, h('thead', null, h('tr', null, h('th', null, 'Model'), h('th', null, 'Size'), h('th', null, 'State'), h('th', null, 'Automatic tools'), h('th', null, ''))), h('tbody', null, rows)),
+      h('div', { id: 'test-out', class: 'sub', style: 'margin-top:0.6rem' }, lastTest)));
+
+    if (recs === null && !recsBusy) {
+      recsBusy = true;
+      api('/api/model-recommendations').then(function (r) { recs = r; }).catch(function (e) { recs = { models: [], offline: true, error: e.message }; }).then(function () { recsBusy = false; refresh(); });
+    }
+    var have = {}; inst.forEach(function (x) { have[x.name] = true; });
+    var more = recs ? recs.models.filter(function (c) { return !have[c.name] && c.fit !== 'too_large'; }) : [];
+    var FITWORD = { fits: 'Good fit', tight: 'Tight fit' };
+    nodes.push(h('section', { class: 'card', id: 'recommended-models' }, h('h2', { class: 'cap' }, 'Recommended for your computer'),
+      recs === null ? h('p', { class: 'muted' }, 'Looking for models that fit this computer\u2026')
+        : more.length === 0 ? h('p', { class: 'muted' }, recs.offline ? 'Hugging Face could not be reached, so no recommendation can be made now.' : 'No other listed model fits this computer.')
+        : h('table', null, h('tbody', null, more.map(function (c) {
+          return h('tr', null, h('td', null, c.name), h('td', null, gb(c.sizeBytes)), h('td', null, FITWORD[c.fit] || fitText(c.fit)), h('td', null, toolPill(c.toolSupport)), h('td', null, h('button', { class: 'act', onclick: function () {
+            if (!confirm('Download ' + c.name + ' (' + gb(c.sizeBytes) + ') from Hugging Face and start it on this computer?')) return;
+            api('/api/setup', { method: 'POST', body: { model: c.name, approved: true, force: c.fit === 'too_large' } }).then(refresh).catch(function (e) { alert(e.message); });
+          } }, 'Download')));
+        })))));
+    return nodes;
+  }
+
+  // ---- Settings summary: API address, recent requests, and what is automatic. Everything else is under Advanced settings. ----
+  function renderSettingsHome(d) {
+    var o = d.overview, rt = o.runtime, g = o.gateway, s = d.settings, hostedOn = !!(s.hosted && s.hosted.enabled), entries = (d.requests.entries || []).slice(0, 3);
+    var copied = h('span', { class: 'muted', role: 'status' }, '');
+    function line(label, value) { return h('div', { class: 'set-row' }, h('div', null, label), h('div', { class: 'row' }, value)); }
+    function link(text, v, sb) { return h('button', { class: 'act quiet', onclick: function () { show(v, sb); } }, text); }
+    var nodes = [h('h2', { class: 'page-title' }, 'Settings')];
+    nodes.push(h('section', { class: 'card', id: 'api-connections' }, h('h2', { class: 'cap' }, 'API & connections'),
+      line('API status', rt.apiReady ? pill('Ready', 'ok') : pill(STAGE_LABEL[rt.stage] || rt.stage, 'neutral')),
+      line('API address', [h('code', null, g.baseUrl.replace(/^https?:\/\//, '')), h('button', { class: 'act quiet', onclick: function () {
+        var done = function (ok) { copied.textContent = ok ? 'Copied' : 'Copy failed. Select the address and copy it.'; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(g.baseUrl).then(function () { done(true); }, function () { done(false); }); else done(false);
+      } }, 'Copy'), copied]),
+      line('API keys', [h('span', { class: 'muted' }, d.clients.length ? d.clients.length + ' active' : 'None yet'), link('Manage', 'ai-api', 'connect')])));
+    function ms1(v) { return v == null ? unavailable : (v / 1000).toFixed(1) + 's'; }
+    nodes.push(h('section', { class: 'card', id: 'request-history' }, h('h2', { class: 'cap' }, 'Request history'),
+      entries.length === 0 ? h('p', { class: 'muted' }, 'No requests yet. Chat or send one through the Local API to see it here.')
+        : h('table', null, h('thead', null, h('tr', null, ['Time', 'Model', 'Latency', 'TTFT', 'Speed'].map(function (t) { return h('th', null, t); }))),
+          h('tbody', null, entries.map(function (e) {
+            var sp = e.decodeTokensPerSecond != null ? e.decodeTokensPerSecond + ' t/s' : e.tokensPerSecond != null ? '~' + e.tokensPerSecond + ' t/s' : unavailable;
+            return h('tr', null, h('td', null, new Date(e.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), h('td', null, e.model || unavailable), h('td', null, ms1(e.latencyMs)), h('td', null, ms1(e.ttftMs)), h('td', null, sp));
+          }))),
+      h('div', { class: 'row', style: 'margin-top:0.5rem' }, link('View history', 'workloads', 'requests'))));
+    var bkOn = on('cloudBackup') && o.backup && o.backup.enabled;
+    nodes.push(h('section', { class: 'card', id: 'runtime-permissions' }, h('h2', { class: 'cap' }, 'Runtime & permissions'),
+      line('Runtime', h('span', null, rt.label)), line('Hardware detection', h('span', { class: 'muted' }, 'Automatic')), line('Model selection', h('span', { class: 'muted' }, 'Automatic')),
+      line('Skill permissions', link('Manage', 'ai-api', 'capabilities')),
+      line('Hosted fallback', sw('hosted-fallback', hostedOn, 'Hosted fallback', function (cb) { setHosted(cb, null); })),
+      line('Paid cloud compute', on('cloudBackup') ? [pill(bkOn ? 'On' : 'Off', bkOn ? 'warn' : 'neutral'), link('Manage', 'compute', 'backup')] : pill('Off', 'neutral')),
+      h('p', { class: 'muted' }, 'Paid cloud compute stays off until you set it up, approve sending requests and set a monthly limit.')));
+    nodes.push(h('div', { class: 'row' }, h('button', { class: 'act quiet', id: 'open-advanced', onclick: function () { show('settings', 'advanced'); } }, 'Advanced settings')));
+    return nodes;
   }
 
 
@@ -828,11 +1127,11 @@
   // before it, and a heading that is not listed lands in Settings, so nothing can disappear from the page.
   // Seven local tabs. Each tab shows one page; the page keys (view/sub) are what the renderers below already use. Compute is a
   // later-release tab, built here but shown only when its feature is on (see FEATURES, loaded from /api/overview).
-  var TABS = { playground: ['ai-api', 'playground'], models: ['workloads', 'models'], settings: ['settings', 'privacy'], compute: ['compute', 'computer'] };
-  var TAB_FEATURE = { playground: 'playground', models: 'localInference', compute: 'computeDashboard' };
-  // Settings is one tab. Its sections reuse the existing pages: API address and keys, skills, request history, permissions.
-  var SETTINGS_SUBS = [['ai-api', 'connect', 'API and keys'], ['ai-api', 'capabilities', 'Skills'], ['workloads', 'requests', 'Request history'], ['settings', 'privacy', 'Permissions and runtime']];
-  function inSettings(v, sb) { return SETTINGS_SUBS.some(function (t) { return t[0] === v && t[1] === sb; }) || (v === 'compute' && sb === 'backup' && false); }
+  var TABS = { overview: ['overview', 'summary'], chat: ['ai-api', 'playground'], models: ['workloads', 'models'], skills: ['ai-api', 'capabilities'], settings: ['settings', 'privacy'], compute: ['compute', 'computer'] };
+  var TAB_FEATURE = { chat: 'playground', models: 'localInference', compute: 'computeDashboard' };
+  // Settings is one tab. Its summary page links to the existing pages: API address and keys, request history, and Advanced settings (runtime, logging, cloud backup). Skills has its own tab.
+  var SETTINGS_SUBS = [['settings', 'privacy', 'Settings'], ['ai-api', 'connect', 'API and keys'], ['workloads', 'requests', 'Request history'], ['settings', 'advanced', 'Advanced settings']];
+  function inSettings(v, sb) { return SETTINGS_SUBS.some(function (t) { return t[0] === v && t[1] === sb; }) || (v === 'compute' && sb === 'backup'); }
   var FEATURES = {};
   function on(name) { return FEATURES[name] === true; }
   var NAV = {
@@ -845,7 +1144,7 @@
   function updateHeader() {
     api('/api/overview').then(function (o) {
       var rt = o.runtime, el = document.getElementById('hdr-status'); if (!el) return;
-      el.textContent = rt.apiReady ? 'Online \u00b7 ' + rt.label + ' \u00b7 API ready' : rt.label + ' \u00b7 ' + (STAGE_LABEL[rt.stage] || rt.stage);
+      el.textContent = rt.apiReady ? 'Ready' : STAGE_LABEL[rt.stage] || rt.stage;
       el.className = rt.apiReady ? 'up' : '';
       el.title = (rt.activeModel ? 'Active model: ' + rt.activeModel : 'No model running');
     }, function () { var el = document.getElementById('hdr-status'); if (el) el.textContent = 'Badgr Local is not responding'; });
@@ -854,20 +1153,20 @@
     Object.keys(TAB_FEATURE).forEach(function (id) { var b = document.getElementById('tab-' + id); if (b) b.hidden = !on(TAB_FEATURE[id]); });
   }
   var HOME = {
-    'Local AI status': 'workloads/models', 'Get started': 'workloads/models', 'Setting up': 'workloads/models', 'Model compatibility': 'compute/computer', 'Runtime': 'settings/privacy',
+    'Local AI status': 'workloads/models', 'Get started': 'workloads/models', 'Setting up': 'workloads/models', 'Model compatibility': 'compute/computer', 'Runtime': 'settings/advanced',
     'Machine': 'compute/computer', 'Models': 'workloads/models', 'Choose a model variant': 'workloads/models',
     'Backup inference': 'compute/backup', 'Backup inference with Badgr Cloud': 'compute/backup', 'Backup model (advanced: any OpenAI-compatible provider)': 'compute/backup',
     'Connect any application': 'ai-api/connect', 'Hardware': 'compute/computer', 'Applications and agents': 'ai-api/connect',
     'Become a compute provider': 'compute/gpu', 'Connect this GPU to Badgr': 'compute/gpu',
     'Performance: hardware right now': 'workloads/requests', 'Performance: speed by model': 'workloads/requests',
-    'Local API': 'ai-api/connect', 'Badgr Local API keys': 'ai-api/connect', 'Logging and access': 'settings/privacy'
+    'Local API': 'ai-api/connect', 'Badgr Local API keys': 'ai-api/connect', 'Logging and access': 'settings/advanced'
   };
-  var SOURCES = { 'workloads/models': ['overview'], 'ai-api/connect': ['overview', 'settings'], 'compute/computer': ['overview'], 'compute/backup': ['overview', 'settings'], 'compute/gpu': ['overview', 'settings'], 'settings/keys': ['settings'], 'settings/privacy': ['settings'] };
+  var SOURCES = { 'workloads/models': ['overview'], 'ai-api/connect': ['overview', 'settings'], 'compute/computer': ['overview'], 'compute/backup': ['overview', 'settings'], 'compute/gpu': ['overview', 'settings'], 'settings/keys': ['settings'], 'settings/advanced': ['settings'] };
   function placeNodes(nodes, fallback) {
     var at = fallback, out = {};
     nodes.forEach(function (n) {
       var t = n && n.querySelector ? n.querySelector('h2') : null;
-      if (t && n.tagName === 'SECTION') at = HOME[t.textContent] || 'settings/privacy';
+      if (t && n.tagName === 'SECTION') at = HOME[t.textContent] || 'settings/advanced';
       (out[at] = out[at] || []).push(n);
     });
     return out;
@@ -877,44 +1176,119 @@
     groups.forEach(function (g) { found = found.concat(g[here] || []); });
     return found;
   }
+  // ---- Overview: the landing page. It says what Badgr is (a local AI and its API), whether it works, and the next step: connect an app. ----
+  var guide = null, guideLabel = '', focusApps = false, guideJustOpened = false;
+  var CONTAINER_NOTE = 'If the app runs in a container or on another computer, 127.0.0.1 points at that container or computer, not this one. Use an address it can reach, turn on "Allow other computers" in Settings (keys are still required), then restart Badgr Local.';
+  var APPS = {
+    'open-webui': { name: 'Open WebUI', blurb: 'Chat interface', button: 'Connect', title: 'Connect Open WebUI', intro: 'Use Open WebUI as your chat interface. Badgr runs the AI model behind it.', open: 'Open Open WebUI\'s connection settings.', untested: true, container: true },
+    openclaw: { name: 'OpenClaw', blurb: 'AI assistant', button: 'Connect', title: 'Connect OpenClaw', intro: 'Use OpenClaw as your AI assistant. Badgr provides the AI model behind it.', open: 'Open OpenClaw\'s model or provider settings.', untested: true, container: true },
+    other: { name: 'Other compatible apps', blurb: 'Enter the address and key', button: 'Connect', title: 'Connect another app', intro: 'Any app that supports an OpenAI-compatible connection can use Badgr.', open: 'Open the app\'s connection or model provider settings.', container: true },
+    api: { name: 'Your own app', blurb: 'OpenAI API', button: 'View API', title: 'Use the API in your own app', intro: 'Badgr Local speaks the OpenAI API, so the OpenAI libraries for Python, JavaScript and other languages work with it.' }
+  };
+  function connectGuide(o, msg) {
+    var app = APPS[guide], g = o.gateway, rt = o.runtime, model = rt.activeModel || '<a model from Models>', base = g.baseUrl;
+    var keyPlaceholder = '<your Badgr Local API key>';
+    function row(label, value) { return h('div', { class: 'set-row' }, h('div', null, label), h('div', { class: 'row' }, value)); }
+    function codeBlock(id, text) { return h('div', null, h('pre', { id: id }, text), h('button', { class: 'act quiet', onclick: function () { copyText(text, msg, 'the example'); } }, 'Copy example')); }
+    var addr = row('API address', [h('code', { id: 'guide-address' }, base), h('button', { class: 'act quiet', id: 'guide-copy-address', onclick: function () { copyText(base, msg, 'the address'); } }, 'Copy')]);
+    var keyBody;
+    if (lastKey) {
+      keyBody = [h('div', { class: 'banner', id: 'guide-key-warning' }, 'Copy this key now. It is shown once and cannot be shown again.'), h('code', { id: 'guide-key' }, lastKey),
+        h('button', { class: 'act quiet', id: 'guide-copy-key', onclick: function () { copyText(lastKey, msg, 'the key'); } }, 'Copy')];
+    } else {
+      var label = h('input', { type: 'text', id: 'guide-key-name', 'aria-label': 'Name for this key', placeholder: 'Key name', value: guideLabel || app.name });
+      label.addEventListener('input', function () { guideLabel = label.value; });
+      keyBody = [label, h('button', { class: 'act', id: 'guide-create-key', onclick: function () {
+        api('/api/clients', { method: 'POST', body: { label: (label.value || app.name).trim() } }).then(function (r) { lastKey = r.key; paintGuide(); }).catch(function (e) { msg.textContent = e.message; });
+      } }, 'Create key')];
+    }
+    var keyRow = row('API key', keyBody);
+    var keyNote = lastKey ? null : h('p', { class: 'muted', id: 'guide-key-note' }, (o.clients.length ? 'You have ' + o.clients.length + ' key' + (o.clients.length === 1 ? '' : 's') + '. ' : 'You have no keys yet. ') + 'A key is shown only when it is created, so create a new one for this app. Revoke keys you no longer use in Settings.');
+    var kids = [h('h2', { class: 'cap' }, app.title), h('p', { class: 'sub' }, app.intro)];
+    if (!rt.apiReady) kids.push(h('div', { class: 'banner', id: 'guide-not-ready' }, 'Badgr is not running a model yet, so the app cannot get answers. Start one in Models.'));
+    if (guide === 'api') {
+      var py = 'from openai import OpenAI\n\nclient = OpenAI(base_url="' + base + '", api_key="' + keyPlaceholder + '")\nreply = client.chat.completions.create(model="' + model + '", messages=[{"role": "user", "content": "Hello"}])\nprint(reply.choices[0].message.content)';
+      var js = 'const res = await fetch("' + base + '/chat/completions", {\n  method: "POST",\n  headers: { "Authorization": "Bearer ' + keyPlaceholder + '", "Content-Type": "application/json" },\n  body: JSON.stringify({ model: "' + model + '", messages: [{ role: "user", content: "Hello" }] })\n});\nconsole.log((await res.json()).choices[0].message.content);';
+      var curl = 'curl ' + base + '/chat/completions \\\n  -H "Authorization: Bearer ' + keyPlaceholder + '" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"model": "' + model + '", "messages": [{"role": "user", "content": "Hello"}]}\'';
+      kids.push(addr, keyRow, keyNote, h('h2', { class: 'cap' }, 'Examples'), h('p', { class: 'muted' }, 'curl'), codeBlock('guide-curl', curl), h('p', { class: 'muted' }, 'Python'), codeBlock('guide-python', py), h('p', { class: 'muted' }, 'JavaScript'), codeBlock('guide-js', js));
+    } else {
+      kids.push(h('ol', { id: 'guide-steps' },
+        h('li', null, app.open), h('li', null, 'Add an OpenAI-compatible connection.'),
+        h('li', null, 'Enter the address and key below.'),
+        h('li', null, 'Save, select ' + (rt.activeModel ? rt.activeModel : 'your model') + ' and send a test message.')), addr, keyRow, keyNote);
+    }
+    if (app.container) kids.push(h('p', { class: 'muted', id: 'guide-container-note' }, CONTAINER_NOTE + (g.remoteAccess ? ' Other computers are currently allowed to connect.' : '')));
+    if (app.untested) kids.push(h('p', { class: 'muted', id: 'guide-untested' }, 'This is a setup guide. Badgr has not tested ' + app.name + ' with Badgr Local yet, and does not install or start it for you.'));
+    kids.push(h('div', { class: 'row' }, h('a', { class: 'act quiet', id: 'guide-help', href: 'https://aibadgr.com/docs/local', target: '_blank', rel: 'noopener' }, 'Connection help'), h('span', { class: 'spacer' }), msg,
+      h('button', { class: 'act', id: 'guide-done', onclick: function () { guide = null; lastKey = null; refresh(); } }, 'Done')));
+    return kids;
+  }
+  var guideOverview = null;
+  function paintGuide() {
+    var box = document.getElementById('connect-guide');
+    if (!box || !guide || !guideOverview) return;
+    box.replaceChildren.apply(box, connectGuide(guideOverview, h('span', { class: 'muted', role: 'status', id: 'guide-status' }, '')).filter(Boolean));
+  }
+  function appTile(key, o) {
+    var app = APPS[key];
+    return h('div', { class: 'tile', id: 'app-' + key }, h('strong', null, app.name), h('span', { class: 'sub' }, app.blurb),
+      h('div', { class: 'row' }, h('button', { class: 'act', id: 'connect-' + key, onclick: function () { guide = key; guideLabel = ''; lastKey = null; guideJustOpened = true; refresh(); } }, app.button)));
+  }
   function homeCard(d) {
-    var o = d.overview, m = o.machine, bk = o.backup, loaded = (o.ollama.loaded || []).length, rs = d.requests;
-    var ready = o.runtime.apiReady ? 'Ready for local inference' : o.runtime.stage === 'runtime_missing' ? o.runtime.label + ' is not installed' : o.runtime.stage === 'no_model' ? 'Choose a model to get started' : o.runtime.stage === 'loading' ? 'Starting the model' : 'No model is running';
-    var first = onboardingCard(o);
+    var o = d.overview, rt = o.runtime, g = o.gateway;
     if (setupActive(o) || (!o.runtime.apiReady && (o.runtime.setup || {}).phase === 'failed')) return [setupCard(o)];
-    return [statusCard(o), first, h('section', { class: 'card' }, h('h2', null, 'This computer'),
-      h('div', { class: 'grid' },
-        kv('Runtime', o.runtime.label), kv('Active model', o.runtime.activeModel || 'None'), kv('API', o.runtime.apiReady ? 'Ready' : 'Not ready'), kv('Connected apps', String(o.clients.length)), kv('Local inference', 'Free'), kv('Loaded models', o.ollama.reachable ? loaded : unavailable),
-        kv('Memory', gb(m.memory.totalBytes) + ' total'), kv('GPU', m.gpus[0] ? m.gpus[0].name : (m.accelerator === 'apple-silicon' ? 'Apple silicon (shared memory)' : 'None detected')),
-        kv('Requests through Badgr Local', rs.total), on('cloudBackup') ? kv('Cloud backup', bk && bk.enabled ? (bk.ready ? 'On' : 'Needs setup') : 'Off') : null),
-      h('p', { class: 'sub' }, (m.cpu.model || 'This computer') + ' · ' + gb(m.memory.totalBytes) + ' memory · ' + ready)),
-      h('section', { class: 'card' }, h('h2', null, 'Quick actions'), h('div', { class: 'row' },
-        h('button', { class: 'act', onclick: function () { show('workloads', 'models'); } }, 'Browse models'),
-        h('button', { class: 'act quiet', onclick: function () { show('ai-api', 'playground'); } }, 'Open the Playground'),
-        h('button', { class: 'act quiet', onclick: function () { show('ai-api', 'connect'); } }, 'Connect an app'), on('cloudBackup') ? h('button', { class: 'act quiet', onclick: function () { show('compute', 'backup'); } }, 'Cloud backup') : null))];
+    var ready = readyCard({ overview: o, caps: d.caps, search: d.search }); if (ready) return [ready];
+    guideOverview = o;
+    var copied = h('span', { class: 'muted', role: 'status' }, '');
+    function line(label, value) { return h('div', { class: 'set-row' }, h('div', null, label), h('div', { class: 'row' }, value)); }
+    var active = (o.ollama.installed || []).filter(function (m) { return m.name === rt.activeModel; })[0];
+    var skills = skillsStateFor(!!(d.settings && d.settings.automaticCapabilities), active && active.toolSupport);
+    var running = rt.apiReady && rt.modelRunning;
+    var buttons = [h('button', { class: 'act', id: 'connect-app', onclick: function () { var el = document.getElementById('connect-apps'); if (el && el.scrollIntoView) el.scrollIntoView(); } }, 'Connect an app'),
+      h('button', { class: 'act quiet', id: 'try-playground', onclick: function () { show('ai-api', 'playground'); } }, 'Try Playground')];
+    if (!running) buttons.push(h('button', { class: 'act quiet', id: 'choose-model', onclick: function () { show('workloads', 'models'); } }, 'Open Models'));
+    var nodes = [h('div', null, h('h2', { class: 'page-title' }, running ? 'Your local AI is ready' : 'Your local AI'), h('p', { class: 'sub' }, 'Run AI on your computer. Connect your favourite apps.')),
+      h('section', { class: 'card', id: 'local-ai' }, h('h2', { class: 'cap' }, 'Local AI'),
+        line('Model', [h('span', { id: 'local-model' }, rt.activeModel || 'None running'), running ? pill('Running', 'ok') : pill(STAGE_LABEL[rt.stage] || rt.stage, 'neutral')]),
+        line('API', [h('code', { id: 'local-address' }, g.baseUrl), h('button', { class: 'act quiet', id: 'copy-address', onclick: function () { copyText(g.baseUrl, copied, 'the address'); } }, 'Copy'), copied]),
+        line('Skills', h('span', { id: 'local-skills', title: skills.title }, skills.text.replace(/^Skills: /, ''))),
+        h('div', { class: 'row', style: 'margin-top:0.6rem' }, buttons))];
+    if (!rt.apiReady) { var st = statusCard(o); nodes.push(st); var first = onboardingCard(o); if (first) nodes.push(first); }
+    if (guide) { var box = h('section', { class: 'card', id: 'connect-guide' }); box.replaceChildren.apply(box, connectGuide(o, h('span', { class: 'muted', role: 'status', id: 'guide-status' }, '')).filter(Boolean)); nodes.push(box); }
+    nodes.push(h('section', { class: 'card', id: 'connect-apps' }, h('h2', { class: 'cap' }, 'Connect an app'),
+      h('div', { class: 'tiles' }, appTile('open-webui'), appTile('openclaw'), appTile('api')),
+      h('details', { id: 'more-apps', style: 'margin-top:0.7rem' }, h('summary', null, 'More apps'), h('div', { class: 'tiles', style: 'margin-top:0.6rem' }, appTile('other')))));
+    var f = machineFacts(o);
+    nodes.push(h('div', { class: 'pg-foot', id: 'overview-foot' }, h('span', null, h('span', { class: 'dot' }), 'Local'), h('span', null, 'RAM ', h('b', null, f.ram)), h('span', null, 'GPU: ', h('b', null, f.gpu)), h('span', null, 'Local cost ', h('b', null, '$0'))));
+    return nodes;
   }
 
   function refresh() {
     var p, here = view + '/' + sub;
-    if (here === 'overview/summary') p = Promise.all([api('/api/overview'), api('/api/requests?limit=1')]).then(function (r) { return homeCard({ overview: r[0], requests: r[1].summary }); });
-    else if (here === 'ai-api/playground') p = Promise.all([api('/api/overview'), api('/api/capabilities'), api('/api/settings'), api('/api/hosted')]).then(function (r) { return renderPlayground({ overview: r[0], caps: r[1], settings: r[2], hosted: r[3] }); });
-    else if (here === 'ai-api/capabilities') p = Promise.all([api('/api/settings'), api('/api/overview'), api('/api/capabilities'), api('/api/hosted')]).then(function (r) { return renderSkills({ settings: r[0], overview: r[1], caps: r[2], hosted: r[3] }); });
+    if (here === 'overview/summary') p = Promise.all([api('/api/overview'), api('/api/capabilities').catch(function () { return null; }), api('/api/settings').catch(function () { return null; }), api('/api/search/status').catch(function () { return null; })]).then(function (r) { return homeCard({ overview: r[0], caps: r[1], settings: r[2], search: r[3] }); });
+    else if (here === 'ai-api/playground') p = Promise.all([api('/api/overview'), api('/api/capabilities'), api('/api/settings'), api('/api/hosted'), api('/api/search/status').catch(function () { return null; })]).then(function (r) { return renderPlayground({ overview: r[0], caps: r[1], settings: r[2], hosted: r[3], search: r[4] }); });
+    else if (here === 'ai-api/capabilities') p = Promise.all([api('/api/settings'), api('/api/overview'), api('/api/capabilities'), api('/api/hosted'), api('/api/search/status').catch(function () { return null; })]).then(function (r) { return renderSkills({ settings: r[0], overview: r[1], caps: r[2], hosted: r[3], search: r[4] }); });
+    else if (here === 'workloads/models') p = Promise.all([api('/api/overview'), api('/api/requests?limit=1')]).then(function (r) { return renderModels(r[0], r[1]); });
+    else if (here === 'settings/privacy') p = Promise.all([api('/api/overview'), api('/api/requests?limit=3'), api('/api/settings'), api('/api/clients')]).then(function (r) { return renderSettingsHome({ overview: r[0], requests: r[1], settings: r[2], clients: r[3].clients }); });
     else if (here === 'workloads/requests') { var q = new URLSearchParams(); Object.keys(filters).forEach(function (k) { if (filters[k]) q.set(k, filters[k]); }); p = Promise.all([api('/api/requests?' + q), api('/api/overview')]).then(function (r) { return renderRequests(r[0], r[1]); }); }
     else {
       var need = SOURCES[here] || ['settings'];
       var loadOverview = need.indexOf('overview') >= 0 ? api('/api/overview').then(function (d) { return placeNodes(renderOverview(d), 'compute/computer'); }) : Promise.resolve({});
-      var loadSettings = need.indexOf('settings') >= 0 ? Promise.all([api('/api/settings'), api('/api/clients'), api('/api/overview'), api('/api/capabilities'), byoCache ? Promise.resolve(byoCache) : api('/api/byo').then(function (b) { byoCache = b; return b; }).catch(function () { return null; })]).then(function (r) { return placeNodes(renderSettings({ settings: r[0], clients: r[1].clients, overview: r[2], caps: r[3], byo: r[4] }), 'settings/privacy'); }) : Promise.resolve({});
+      var loadSettings = need.indexOf('settings') >= 0 ? Promise.all([api('/api/settings'), api('/api/clients'), api('/api/overview'), api('/api/capabilities'), byoCache ? Promise.resolve(byoCache) : api('/api/byo').then(function (b) { byoCache = b; return b; }).catch(function () { return null; })]).then(function (r) { return placeNodes(renderSettings({ settings: r[0], clients: r[1].clients, overview: r[2], caps: r[3], byo: r[4] }), 'settings/advanced'); }) : Promise.resolve({});
       p = Promise.all([loadOverview, loadSettings]).then(function (g) { return ownedBy(here, g); });
     }
-    return p.then(function (nodes) { if (fast && !nodes.some(function (n) { return n && (n.id === 'setup-card' || n.id === 'runtime-status'); })) { clearInterval(fast); fast = null; }   // setup is over: stop the fast refresh
-      if (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && here !== 'workloads/requests') return; main.replaceChildren.apply(main, nodes.filter(Boolean)); }).catch(function (e) { main.replaceChildren(fail(e)); });
+    return p.then(function (nodes) { if (fast && !nodes.some(function (n) { return n && (n.id === 'setup-card' || n.id === 'runtime-status' || n.id === 'dl-progress' || (n.querySelector && n.querySelector('#dl-progress'))); })) { clearInterval(fast); fast = null; }   // setup is over: stop the fast refresh
+      if (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && here !== 'workloads/requests') return;
+      if (guide && here === 'overview/summary' && document.getElementById('connect-guide')) return;   // an open guide repaints itself; a timer redraw would wipe a key that is shown once
+      main.replaceChildren.apply(main, nodes.filter(Boolean));
+      if (focusApps || guideJustOpened) { var tgt = document.getElementById(guideJustOpened ? 'connect-guide' : 'connect-apps'); focusApps = false; guideJustOpened = false; if (tgt && tgt.scrollIntoView) tgt.scrollIntoView(); } }).catch(function (e) { main.replaceChildren(fail(e)); });
   }
 
   function show(v, which) {
     view = v;
     sub = which || NAV[v][0][0];
     lastKey = null;
-    var tabOf = v === 'compute' ? 'compute' : inSettings(v, sub) || v === 'settings' ? 'settings' : v === 'workloads' && sub === 'models' ? 'models' : 'playground';
+    var tabOf = inSettings(v, sub) || v === 'settings' ? 'settings' : v === 'overview' ? 'overview' : v === 'compute' ? 'compute' : v === 'ai-api' && sub === 'capabilities' ? 'skills' : v === 'workloads' && sub === 'models' ? 'models' : 'chat';
     document.querySelectorAll('nav button').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.view === tabOf)); });
     var bar = document.getElementById('subnav');
     var subs = tabOf === 'settings'
@@ -926,10 +1300,10 @@
     refresh();
     clearInterval(timer);
     var here = v + '/' + sub;
-    if (here === 'overview/summary' || here === 'workloads/models' || here === 'workloads/requests' || here === 'compute/computer') timer = setInterval(refresh, 4000);
+    if (here === 'overview/summary' || here === 'workloads/models' || here === 'workloads/requests' || here === 'compute/computer' || here === 'settings/privacy') timer = setInterval(refresh, 4000);
   }
   document.querySelectorAll('nav button').forEach(function (b) { b.addEventListener('click', function () { var t = TABS[b.dataset.view]; show(t[0], t[1]); }); });
-  api('/api/overview').then(function (o) { FEATURES = o.features || {}; }, function () {}).then(function () { applyTabs(); updateHeader(); setInterval(updateHeader, 5000); show('ai-api', 'playground'); });
+  api('/api/overview').then(function (o) { FEATURES = o.features || {}; }, function () {}).then(function () { applyTabs(); updateHeader(); setInterval(updateHeader, 5000); show('overview', 'summary'); });
 })();
 </script>
 </body>

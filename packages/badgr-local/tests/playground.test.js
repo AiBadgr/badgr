@@ -31,7 +31,7 @@ const msg = (content, tool_calls) => ({ choices: [{ message: { role: 'assistant'
 const searchCall = [{ id: 'call_1', type: 'function', function: { name: 'web_search', arguments: JSON.stringify({ query: 'RTX 4090 rental prices' }) } }];
 const machine = { hostname: 'box', platform: 'darwin', release: '24', arch: 'arm64', cpu: { model: 'cpu', cores: 4 }, memory: { totalBytes: 8e9, freeBytes: 1e8, availableBytes: 2e9 }, gpus: [], accelerator: 'apple-silicon' };
 
-let ollama, searx, backup, app, base, script;
+let ollama, searx, backup, app, base, script, psModels;
 const mgmt = (p, { method = 'GET', body } = {}) => fetch(base + p, { method, headers: { 'x-badgr-local': '1', 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
 const play = (body) => mgmt('/api/playground', { method: 'POST', body });
 const ask = (extra = {}) => play({ model: 'qwen2.5:3b', messages: [{ role: 'user', content: 'Find RTX 4090 prices.' }], ...extra });
@@ -39,12 +39,13 @@ const chatCalls = () => ollama.calls.filter((c) => c.url === '/v1/chat/completio
 
 beforeEach(async () => {
   let n = 0;
+  psModels = [];
   script = (i) => (i === 0 ? [200, msg('', searchCall)] : [200, msg('Prices start near $0.40 per hour, per https://a.example/x.')]);
   ollama = await listen((c) => {
     if (c.url === '/v1/chat/completions') return script(n++, c.body);
     if (c.url === '/api/version') return [200, { version: '0.5.1' }];
     if (c.url === '/api/tags') return [200, { models: [{ name: 'qwen2.5:3b', size: 2e9, details: {} }] }];
-    if (c.url === '/api/ps') return [200, { models: [] }];
+    if (c.url === '/api/ps') return [200, { models: psModels }];
     return [404, {}];
   });
   searx = await listen(() => [200, { results: [{ title: 'GPU prices', url: 'https://a.example/x', content: 'RTX 4090 from $0.40/hr' }] }]);
@@ -60,11 +61,14 @@ afterEach(async () => {
 
 
 describe('Playground tab', () => {
-  it('has its own tab, local and free wording, Search and Research toggles, and does not auto-refresh while typing', async () => {
+  it('is the Chat tab: automatic skills with no Search or Research toggles, the metrics line and the local footer, and it does not auto-refresh while typing', async () => {
     const html = await (await fetch(base + '/')).text();
-    expect(html).toContain("['playground', 'Playground']");
-    const ui = html.slice(html.indexOf('function renderPlayground'), html.indexOf('function refresh'));
-    for (const text of ['Running on your computer', 'Free', ' Search', ' Research', 'Send', 'New chat', '/api/playground']) expect(ui).toContain(text);
+    expect(html).toContain("chat: ['ai-api', 'playground']");
+    const ui = html.slice(html.indexOf('function renderPlayground'), html.indexOf('function renderModels'));
+    for (const text of ['Skills: ', 'Automatic', '+ New chat', 'Send', '/api/playground', 's latency', 's first token', ' tok/s', 'Cost ', '$0.00', 'RAM ', 'GPU: ']) expect(ui).toContain(text);
+    expect(ui).not.toContain("id: 'play-search'");
+    expect(ui).not.toContain("id: 'play-research'");
+    expect(ui).not.toMatch(/search: play\./);                                // no flags are sent: the server chooses skills itself
     expect(html).not.toMatch(/here === 'ai-api\/playground'\) timer/);
   });
 });
@@ -89,6 +93,25 @@ describe('POST /api/playground', () => {
     script = () => [200, msg('ok')];
     await ask({ messages: [{ role: 'user', content: 'one' }, { role: 'assistant', content: 'two' }, { role: 'user', content: 'three' }] });
     expect(chatCalls()[0].body.messages.map((m) => m.content)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('sizes the history to the loaded model\'s own context window, keeping the newest turn', async () => {
+    script = () => [200, msg('ok')];
+    // 4096 tokens: a quarter-or-3072 reserve leaves 3,072 characters of history.
+    psModels = [{ name: 'qwen2.5:3b', size: 2e9, context_length: 4096 }];
+    const turns = Array.from({ length: 13 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `turn ${i} ` + 'z'.repeat(590) }));
+    await ask({ messages: turns });
+    const sent = chatCalls()[0].body.messages.filter((m) => m.role !== 'system');
+    expect(sent.reduce((n, m) => n + m.content.length, 0)).toBeLessThanOrEqual(3072);
+    expect(sent.length).toBeLessThan(13);
+    expect(sent[sent.length - 1].content.startsWith('turn 12 ')).toBe(true);
+  });
+
+  it('uses the fixed budget when the model is not loaded or reports no window', async () => {
+    script = () => [200, msg('ok')];
+    const turns = Array.from({ length: 13 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `turn ${i} ` + 'z'.repeat(590) }));
+    await ask({ messages: turns });
+    expect(chatCalls()[0].body.messages.filter((m) => m.role !== 'system')).toHaveLength(13);
   });
 
   it('search uses the turned-on web search skill and says it ran', async () => {
@@ -220,6 +243,6 @@ describe('the page finishes a request on the chat that is on screen', () => {
     expect(html).toMatch(/play\.ctl = null; play\.paint\(\);/);             // the end of a request uses it
     expect(html).toContain("id: 'play-stop'");
     expect(html).toContain("id: 'play-retry'");
-    expect(html).toContain('tokens/s overall');                            // measured, labelled as overall because a non-streamed reply has no first-token time
+    expect(html).toContain('tokens/s overall');                            // the speed is output tokens over the whole answer time, said in its tooltip
   });
 });

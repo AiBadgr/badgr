@@ -11,6 +11,7 @@ import path from 'node:path';
 import { createLocalServer } from '../src/server.js';
 import { OllamaClient } from '../src/ollama.js';
 import { wantsRetrieval } from '../src/chat.js';
+import { LOCAL_SKILLS } from '../src/builtin/local/skills.js';
 import { emptyGrantsDir } from './helpers/configDir.js';
 
 function listen(handler) {
@@ -43,7 +44,7 @@ const enable = (id) => mgmt(`/api/capabilities/${id}/enable`, { method: 'POST' }
 const auto = (on = true) => mgmt('/api/settings', { method: 'PUT', body: { automaticCapabilities: on } });
 const settle = () => new Promise((r) => setTimeout(r, 60));
 const turnOnHosted = async () => { await mgmt('/api/settings', { method: 'PUT', body: { hosted: { enabled: true, url: `${hosted.url}/api/mcp/hosted` } } }); await settle(); return (await mgmt('/api/hosted/refresh', { method: 'POST' })).json(); };
-const ask = (content, extra = {}) => ({ model: 'llama3.2:3b', messages: [{ role: 'user', content }], ...extra });
+const ask = (content, extra = {}) => ({ model: 'fakemodel:3b', messages: [{ role: 'user', content }], ...extra });
 const offered = (call) => (call.body.tools ?? []).map((t) => t.function.name);
 
 beforeEach(async () => {
@@ -51,7 +52,7 @@ beforeEach(async () => {
   searxReply = () => [200, { results: [{ title: 'Result A', url: 'https://a.example/x', content: 'about A' }] }];
   hostedTools = [hostedTool('web_search', { query: { type: 'string' } })];
   hostedCall = () => [200, { jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: JSON.stringify({ results: [{ title: 'H', url: 'https://h.example/y' }] }) }], isError: false, _meta: { badgr_hosted: { code: 'ok' } } } }];
-  ollama = await listen((c) => (c.url === '/v1/chat/completions' ? script(chatCalls().length - 1, c.body) : c.url === '/v1/models' ? [200, { object: 'list', data: [{ id: 'llama3.2:3b', object: 'model' }] }] : [404, {}]));
+  ollama = await listen((c) => (c.url === '/v1/chat/completions' ? script(chatCalls().length - 1, c.body) : c.url === '/v1/models' ? [200, { object: 'list', data: [{ id: 'fakemodel:3b', object: 'model' }] }] : [404, {}]));
   searx = await listen(() => searxReply());
   hosted = await listen((c) => {
     if (c.url === '/api/mcp/hosted/guest') return [200, { token: GUEST, trial: { limit: 5, used: 0, remaining: 5 } }];
@@ -79,18 +80,18 @@ describe('defaults', () => {
     try {
       expect((await (await m('/api/settings')).json()).automaticCapabilities).toBe(true);
       const caps = (await (await m('/api/capabilities')).json()).capabilities;
-      expect(caps.filter((c) => c.enabled).map((c) => c.id).sort()).toEqual(['web_read_page', 'web_search']);
+      expect(caps.filter((c) => c.enabled).map((c) => c.id).sort()).toEqual(['web_read_page', 'web_search', ...LOCAL_SKILLS.map((c) => c.id)].sort());   // the web pair and every local skill, none of them hosted
       expect(caps.filter((c) => c.source === 'hosted' && c.enabled)).toEqual([]);   // hosted tools send data off this computer: never on by default
       await m('/api/capabilities/web_search/disable', { method: 'POST' });
       expect((await (await m('/api/capabilities')).json()).capabilities.find((c) => c.id === 'web_search').enabled).toBe(false);
     } finally { await fresh.close(); }
   });
-  it('an existing install is not changed: capabilities it never enabled stay off', async () => {
+  it('an existing install keeps its own choices: the web skills it never enabled stay off, and the local skills it did not switch off come on', async () => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'badgr-local-existing-'));
     fs.writeFileSync(path.join(d, 'capabilities.json'), '{}');
     const old = createLocalServer({ configDir: d, ollama: new OllamaClient(ollama.url), detect: async () => machine, machineId: null });
     const b = `http://127.0.0.1:${(await old.listen(0)).port}`;
-    try { expect((await (await fetch(b + '/api/capabilities', { headers: { 'x-badgr-local': '1' } })).json()).capabilities.filter((c) => c.enabled)).toEqual([]); } finally { await old.close(); }
+    try { expect((await (await fetch(b + '/api/capabilities', { headers: { 'x-badgr-local': '1' } })).json()).capabilities.filter((c) => c.enabled).map((c) => c.id).sort()).toEqual(LOCAL_SKILLS.map((c) => c.id).sort()); } finally { await old.close(); }
   });
   it('the setting is boolean only, and automatic mode off restores the plain pass-through', async () => {
     expect((await mgmt('/api/settings', { method: 'PUT', body: { automaticCapabilities: 'yes' } })).status).toBe(400);
@@ -122,9 +123,10 @@ describe('dynamic selection of any approved capability', () => {
     await mgmt('/api/hosted/refresh', { method: 'POST' });
     await enable('hosted_currency_convert'); await auto();
     await chat(ask('Convert 50 USD to AUD'));
-    expect(offered(chatCalls()[0])).toEqual(['hosted_currency_convert']);
+    const expected = ['hosted_currency_convert', 'hosted_web_search'];   // hosted web search is on by default; the new skill still needs the user's approval
+    expect(offered(chatCalls()[0]).sort()).toEqual(expected);
     await chat(ask('Write a short poem about the sea.'));
-    expect(offered(chatCalls()[1])).toEqual(['hosted_currency_convert']);   // offered, not forced: the model answers a poem directly
+    expect(offered(chatCalls()[1]).sort()).toEqual(expected);   // offered, not forced: the model answers a poem directly
     expect(hostedCallCount()).toBe(0);
   });
 });
@@ -155,7 +157,7 @@ describe('offline and hosted outages never delay local inference', () => {
 
 describe('dashboard', () => {
   it('the Capabilities page offers the automatic mode switch and the setting round-trips', async () => {
-    expect(await (await fetch(base + '/')).text()).toContain('id: \'auto-caps\'');
+    expect(await (await fetch(base + '/')).text()).toContain("sw('auto-caps'");
     await auto();
     expect((await (await mgmt('/api/settings')).json()).automaticCapabilities).toBe(true);
   });
@@ -204,6 +206,11 @@ describe('3-5. live information', () => {
     expect(j.badgr.sources).toEqual(['https://a.example/x']);
     expect(JSON.stringify(j.badgr)).not.toContain('AI news today');
     expect(JSON.parse(chatCalls()[1].body.messages.find((m) => m.role === 'tool').content).results[0].url).toBe('https://a.example/x');
+  });
+  it('flags a link the model wrote that no search, page or user message supplied; real links are not flagged', async () => {
+    script = (i) => (i === 0 ? [200, msg('', toolCall('web_search', { query: 'AI news today' }))] : [200, msg('See https://a.example/x and https://shop.example/made-up-product.')]);
+    const j = await (await chat(ask('What happened in AI today?'))).json();
+    expect(j.badgr.unlistedLinks).toEqual(['https://shop.example/made-up-product']);
   });
   it('chains search then page reading within the bounded loop (research)', async () => {
     const page = '<html><title>T</title><body>Provider prices</body></html>';
@@ -341,10 +348,10 @@ describe('17. Playground uses the same policy', () => {
   it('a plain Playground message offers the enabled capabilities when automatic mode is on, and not otherwise', async () => {
     await enable('web_search');
     await auto(false);
-    await mgmt('/api/playground', { method: 'POST', body: { model: 'llama3.2:3b', messages: [{ role: 'user', content: 'hello' }] } });
+    await mgmt('/api/playground', { method: 'POST', body: { model: 'fakemodel:3b', messages: [{ role: 'user', content: 'hello' }] } });
     expect(chatCalls()[0].body.tools).toBeUndefined();
     await auto();
-    const r = await (await mgmt('/api/playground', { method: 'POST', body: { model: 'llama3.2:3b', messages: [{ role: 'user', content: 'What is the latest news today?' }] } })).json();
+    const r = await (await mgmt('/api/playground', { method: 'POST', body: { model: 'fakemodel:3b', messages: [{ role: 'user', content: 'What is the latest news today?' }] } })).json();
     expect(offered(chatCalls()[1])).toEqual(['web_search']);
     expect(r.capabilities).toEqual({ mode: 'automatic', offered: ['web_search'], modelSupport: 'unverified' });
     expect(r.route).toBe('local');
@@ -370,14 +377,14 @@ describe('6, 9-10. hosted capabilities', () => {
     await chat(ask('What is the latest news today?'));
     expect(offered(chatCalls()[1]).sort()).toEqual(['hosted_doc_extract', 'hosted_web_search']);
   });
-  it('uses hosted search when no SearXNG is configured, and records its real result URLs as sources', async () => {
+  it('with no SearXNG the built-in search is offered; when it fails, approved hosted search recovers it and its URLs become the sources', async () => {
     await mgmt('/api/settings', { method: 'PUT', body: { searxngUrl: '' } });
     await turnOnHosted();
     await enable('web_search'); await enable('hosted_web_search'); await auto();
-    script = (i) => (i === 0 ? [200, msg('', toolCall('hosted_web_search', { query: 'AI news' }))] : [200, msg('From https://h.example/y.')]);
+    script = (i) => (i === 0 ? [200, msg('', toolCall('web_search', { query: 'AI news' }))] : [200, msg('From https://h.example/y.')]);
     const j = await (await chat(ask('What happened in AI today?'))).json();
-    expect(offered(chatCalls()[0])).toEqual(['hosted_web_search']);   // the local skill cannot work without a SearXNG address, so it is not offered
-    expect(j.badgr.tools).toEqual([expect.objectContaining({ name: 'hosted_web_search', ok: true })]);
+    expect(offered(chatCalls()[0])).toEqual(['web_search']);   // local search always works through the built-in tier; the hosted twin stays hidden
+    expect(j.badgr.tools).toEqual([expect.objectContaining({ name: 'web_search', ok: false }), expect.objectContaining({ name: 'hosted_web_search', ok: true, recoveredFrom: 'web_search' })]);
     expect(j.badgr.sources).toEqual(['https://h.example/y']);
     expect(searx.calls).toHaveLength(0);
   });

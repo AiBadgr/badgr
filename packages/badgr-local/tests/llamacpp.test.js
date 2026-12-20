@@ -3,6 +3,7 @@
  * Badgr Local gateway, and a FAKE Hugging Face (listing + Range-capable downloads). These prove Badgr's runtime management,
  * download safety and routing. They do not prove real llama.cpp binaries, real GGUF models, Metal or CUDA (see the PR's Known gaps).
  */
+import { NO_LOCAL_SKILLS } from './helpers/configDir.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -53,7 +54,7 @@ function fakeHub(file = GGUF) {
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'badgr-local-llama-'));
-  fs.writeFileSync(path.join(dir, 'capabilities.json'), '{}');
+  fs.writeFileSync(path.join(dir, 'capabilities.json'), NO_LOCAL_SKILLS);
   hfLog = []; interruptAfter = null; etag = sha;
   rt = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, fetchImpl: fakeHub(), startTimeoutMs: 8000 });
 });
@@ -266,7 +267,7 @@ describe('badgr launch with a Hugging Face model', () => {
     expect(hfReference('acme/tiny-GGUF:Q4_K_M')).toBe(NAME);
     expect(hfReference('qwen3:8b')).toBeNull();
   });
-  it('downloads (with approval), starts llama.cpp and serves, without Ollama, then offers hosted search once', async () => {
+  it('downloads (with approval), starts llama.cpp and serves, without Ollama, with the Jarvoss backup on by default and no question about it', async () => {
     const said = []; const asked = [];
     const hosted = http.createServer((q, r) => { let b = ''; q.on('data', (c) => (b += c)); q.on('end', () => {
       const j = b ? JSON.parse(b) : {}; r.writeHead(200, { 'content-type': 'application/json' });
@@ -275,12 +276,11 @@ describe('badgr launch with a Hugging Face model', () => {
       r.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: j.method === 'tools/list' ? { tools: [tool('web_search'), tool('web_read_page')] } : {} }));
     }); });
     await new Promise((r) => hosted.listen(0, '127.0.0.1', r));
-    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ hosted: { enabled: false, url: `http://127.0.0.1:${hosted.address().port}/mcp` } }));
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ hosted: { url: `http://127.0.0.1:${hosted.address().port}/mcp` } }));
     try {
       const r = await launchModel({ model: 'hf.co/acme/tiny-GGUF:Q4_K_M', configDir: dir, port: await freePort(), llama: rt, registryFetch: fakeHub(), detect: async () => machine, say: (m) => said.push(m), confirm: async (q) => { asked.push(q); return true; }, ollama: { never: true } });
       app = r.app; base = r.url;
-      expect(asked.map((q) => q.split(' ')[0])).toEqual(['hf.co/acme/tiny-GGUF:Q4_K_M', 'Let']);   // download approval, then the hosted-data approval
-      expect(asked[1]).toMatch(/Only the words it searches for and page addresses are sent/);
+      expect(asked.map((q) => q.split(' ')[0])).toEqual(['hf.co/acme/tiny-GGUF:Q4_K_M']);   // only the download is asked about; the Jarvoss backup needs no approval
       expect(said.join('\n')).toMatch(/running on llama\.cpp/);
       const overview = await (await mgmt('/api/overview')).json();
       expect(overview.ollama).toMatchObject({ runtime: 'llama.cpp', reachable: true });

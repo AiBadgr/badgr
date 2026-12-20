@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 import { createLocalServer } from '../src/server.js';
 import { OllamaClient, resolveOllamaBase } from '../src/ollama.js';
-import { detectExistingOllama } from '../src/launch.js';
+import { detectExistingOllama, isHeadless } from '../src/launch.js';
+import { announceReady } from '../src/firstRun.js';
+import { openUrl } from '../src/openUrl.js';
+import { defaultConfigDir } from '../src/config.js';
 
 const args = process.argv.slice(2);
 if (args[0] === 'serve') {
@@ -28,7 +31,7 @@ const rtArg = args.indexOf('--runtime');
 const requestedRuntime = rtArg >= 0 ? args[rtArg + 1] : process.env.BADGR_LOCAL_RUNTIME;   // unset means: use Ollama if the user already has it, else llama.cpp
 let runtimeChoice = String(requestedRuntime ?? 'auto').toLowerCase();
 if (args.includes('--help') || args.includes('-h')) {
-  console.log('Usage: badgr-local [--port <1024-65535>] [--runtime auto|llama.cpp|ollama]\n       badgr-local serve <model> [--runtime auto|llamacpp|ollama] [--port <n>] [--yes] [--force]\n\nOpens a private control panel and local API for AI models on this computer. It uses Ollama when you already have it running, otherwise its built-in llama.cpp (--runtime forces one).');
+  console.log('Usage: badgr-local [--port <1024-65535>] [--runtime auto|llama.cpp|ollama] [--no-open]\n       badgr-local serve <model> [--runtime auto|llamacpp|ollama] [--port <n>] [--yes] [--force]\n\nOpens a private control panel and local API for AI models on this computer. It uses Ollama when you already have it running, otherwise its built-in llama.cpp (--runtime forces one).');
   process.exit(0);
 }
 if (port !== undefined && (!Number.isInteger(port) || port < 1024 || port > 65535)) {
@@ -41,12 +44,14 @@ if (!['auto', 'llama.cpp', 'llamacpp', 'ollama'].includes(runtimeChoice)) {
 }
 
 const base = resolveOllamaBase();
+const noOpen = args.includes('--no-open') || isHeadless();
+const firstRun = (url) => announceReady({ base: url, configDir: defaultConfigDir(), say: (l) => console.log(l) });
 // Check what the user already runs first: a reachable Ollama (or one with models already stored) is used as is.
 if (runtimeChoice === 'auto') runtimeChoice = (await detectExistingOllama(base)) ? 'ollama' : 'llama.cpp';
 const useOllama = runtimeChoice === 'ollama';
 // The default engine is llama.cpp and setup is automatic: Badgr Local restores the model that worked last time, or picks, downloads and starts
 // one that fits this computer. Nothing else is asked of the user. Ollama stays a manual, optional runtime.
-const app = useOllama ? createLocalServer({ ollama: new OllamaClient(base) }) : createLocalServer({ autoStart: true });
+const app = useOllama ? createLocalServer({ ollama: new OllamaClient(base), managedSearch: true }) : createLocalServer({ autoStart: true });
 let listening;
 try {
   listening = await app.listen(port);
@@ -55,21 +60,29 @@ try {
   // Launching again must not start a second copy (and a second model process): point at the one that is running.
   const at = `http://127.0.0.1:${port ?? app.settings.get().port}`;
   const running = await fetch(`${at}/api/summary`, { signal: AbortSignal.timeout(2000) }).then((r) => r.json()).catch(() => null);
-  if (running?.app === 'badgr-local') { console.log(`\n  Badgr Local is already running: ${at}\n`); process.exit(0); }
+  if (running?.app === 'badgr-local') {
+    console.log(`\n  Badgr Local is already running: ${at}. Reusing it.`);
+    if (!noOpen) openUrl(`${at}/#ai-api/playground`);
+    await firstRun(at);
+    console.log('');
+    process.exit(0);
+  }
   console.error(`Port ${port ?? app.settings.get().port} is used by another program. Close it or choose another with --port.`);
   process.exit(1);
 }
 const { host, port: bound } = listening;
 console.log(`\n  Badgr Local is running: http://127.0.0.1:${bound}`);
-console.log(`  Local API (needs a key from Settings): http://127.0.0.1:${bound}/v1`);
+console.log(`  Local API: http://127.0.0.1:${bound}/v1  (a key is created for you below)`);
 if (useOllama) {
   const health = await new OllamaClient(base).health();
   console.log(`  Runtime: Ollama ${health.reachable ? `found at ${base} (version ${health.version})` : `not reachable at ${base}. Start Ollama, then reload the page.`}`);
 } else {
-  console.log('  Getting your local AI ready. Open the page to follow the progress; it is ready to chat when it finishes.');
+  console.log('  Getting your local AI ready. The Playground shows the progress, and this window says when it is ready to chat.');
 }
 if (host !== '127.0.0.1') console.log(`  Remote access is ON (listening on ${host}). Every request still needs a key.`);
 console.log('');
+if (!noOpen) openUrl(`http://127.0.0.1:${bound}/#ai-api/playground`);
+firstRun(`http://127.0.0.1:${bound}`).catch(() => {});   // reports progress and readiness; the server keeps running whatever it finds
 // Stop the one llama-server this process started when the process ends.
 for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { app.close().finally(() => process.exit(0)); });
 }

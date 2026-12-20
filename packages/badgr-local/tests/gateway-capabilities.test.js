@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createLocalServer } from '../src/server.js';
 import { OllamaClient } from '../src/ollama.js';
+import { LOCAL_SKILLS } from '../src/builtin/local/skills.js';
 import { emptyGrantsDir } from './helpers/configDir.js';
 
 function listen(handler) {
@@ -242,7 +243,7 @@ describe('4-6. capability permissions and the sample extension', () => {
     await app.close();
     await boot({ extensions: false });
     const list = await (await gw('/v1/capabilities', undefined, 'GET')).json();
-    expect(list.data.map((c) => c.id)).toEqual(['web_search', 'web_read_page']);
+    expect(list.data.map((c) => c.id)).toEqual(['web_search', 'web_read_page', ...LOCAL_SKILLS.map((c) => c.id)]);
     expect((await gw('/v1/capabilities/word_count/invoke', { arguments: { text: 'a' } })).status).toBe(404);
   });
 
@@ -250,7 +251,7 @@ describe('4-6. capability permissions and the sample extension', () => {
     await app.close();
     await boot({ extensions: true, isolation: async () => ({ ok: false, reason: 'no network sandbox on this test machine.' }) });
     const list = await (await gw('/v1/capabilities', undefined, 'GET')).json();
-    expect(list.data.map((c) => c.id)).toEqual(['web_search', 'web_read_page']);
+    expect(list.data.map((c) => c.id)).toEqual(['web_search', 'web_read_page', ...LOCAL_SKILLS.map((c) => c.id)]);
     const caps = await (await mgmt('/api/capabilities')).json();
     expect(caps.loadErrors[0].message).toContain('no network sandbox');
     const turnOn = await mgmt('/api/settings', { method: 'PUT', body: { extensionsEnabled: true } });

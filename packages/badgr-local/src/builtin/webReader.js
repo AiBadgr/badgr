@@ -19,6 +19,7 @@ export const webReader = {
     if (r.status >= 400) return fail('page_unavailable', `The page answered with HTTP ${r.status}.`);
     if (!/^(text\/(html|plain)|application\/xhtml)/i.test(r.contentType)) return fail('unsupported_content', 'Only web pages and plain text can be read.');
     const { title, text } = /html/i.test(r.contentType) ? htmlToText(r.text) : { title: '', text: r.text.trim() };
+    ctx.run?.sourceUrls?.add(url);   // the page that was read is a real source
     return { ok: true, result: { url, title, text: text.slice(0, maxChars), truncated: r.truncated || text.length > maxChars } };
   },
 };

@@ -9,10 +9,10 @@ export function defaultConfigDir(env = process.env) {
 }
 
 export const DEFAULT_FALLBACK = Object.freeze({ enabled: false, baseUrl: '', model: '', inputUsdPerMTok: null, outputUsdPerMTok: null, monthlyCapUsd: null, maxOutputTokens: 1024, approvedHost: '' });
-// Optional hosted tools. Off by default: nothing contacts the hosted service until the user turns this on.
-export const HOSTED_URL = 'https://jarvoss.com/api/mcp/hosted';
-// The address is filled in so a customer only has to switch hosted tools on; it stays off until they do, and a self-hosted address replaces it.
-export const DEFAULT_HOSTED = Object.freeze({ enabled: false, url: HOSTED_URL, maxCallsPerTask: 3 });
+// Hosted tools are the last-resort fallback for web search and page reading when the local options fail. On by default with no
+// approval step; the user can turn them off (an explicit off is remembered as optedOut, so an update never turns it back on).
+export const HOSTED_URL = process.env.BADGR_LOCAL_HOSTED_URL || 'https://jarvoss.com/api/mcp/hosted';   // the variable lets tests point at a closed port
+export const DEFAULT_HOSTED = Object.freeze({ enabled: true, url: HOSTED_URL, maxCallsPerTask: 3, optedOut: false });
 /**
  * Which parts of Badgr Local are shown and usable. The local AI features are on. Everything that belongs to cloud or compute is
  * off by default and stays in the code for a later release; turning one on (Settings, or settings.json) restores its existing
@@ -26,7 +26,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   features: FEATURE_DEFAULTS,
   logRequests: true, maxLogEntries: 1000, remoteAccess: false, port: 11435,
   lastWorkingModel: '', autoDownloadLimitGb: 10,   // the model that last answered a real request; the most Badgr downloads by itself on first launch
-  searxngUrl: '', capabilityHosts: {}, extensionsEnabled: false, automaticCapabilities: true, localTimeoutMs: 120000, fallback: DEFAULT_FALLBACK, hosted: DEFAULT_HOSTED,
+  searxngUrl: '', workspaceFolder: '', pageReaderPrompt: '', capabilityHosts: {}, extensionsEnabled: false, automaticCapabilities: true, localTimeoutMs: 120000, fallback: DEFAULT_FALLBACK, hosted: DEFAULT_HOSTED,
 });
 
 export const hostOfUrl = (u) => { try { return new URL(u).host.toLowerCase(); } catch { return ''; } };
@@ -52,7 +52,7 @@ function checkHosted(v, current) {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error('hosted must be an object.');
   const next = { ...current };
   for (const [k, x] of Object.entries(v)) {
-    if (k === 'enabled') { if (typeof x !== 'boolean') throw new Error('hosted.enabled must be true or false.'); next.enabled = x; }
+    if (k === 'enabled') { if (typeof x !== 'boolean') throw new Error('hosted.enabled must be true or false.'); next.enabled = x; next.optedOut = !x; }
     else if (k === 'url') next.url = checkUrl('hosted.url', x, { allowEmpty: true, httpsOrLoopback: true });
     else if (k === 'maxCallsPerTask') { if (!Number.isInteger(x) || x < 1 || x > 10) throw new Error('hosted.maxCallsPerTask must be a whole number from 1 to 10.'); next.maxCallsPerTask = x; }
     else throw new Error(`Unknown hosted setting: ${k}`);
@@ -152,7 +152,12 @@ export class SettingsStore {
     const saved = readJson(this.file, {});
     // A backup model somebody already set up and approved keeps working after this update: their flag starts on.
     const inherited = saved.features === undefined && (saved.fallback?.enabled || saved.fallback?.approvedHost) ? { cloudBackup: true } : {};
-    this.value = { ...DEFAULT_SETTINGS, ...saved, features: { ...FEATURE_DEFAULTS, ...inherited, ...(saved.features ?? {}) }, fallback: { ...DEFAULT_FALLBACK, ...saved.fallback }, hosted: { ...DEFAULT_HOSTED, ...saved.hosted } };
+    // A saved `enabled: false` may be an older explicit choice, which has no optedOut marker. It cannot be told from an old default, so it stays off
+    // and is recorded as an opt-out; "Turn on online search" in Chat and Skills is the one click to change it. No saved choice means on.
+    const hosted = { ...DEFAULT_HOSTED, ...saved.hosted };
+    if (saved.hosted?.enabled === false) hosted.optedOut = true;
+    if (hosted.optedOut === true) hosted.enabled = false;
+    this.value = { ...DEFAULT_SETTINGS, ...saved, features: { ...FEATURE_DEFAULTS, ...inherited, ...(saved.features ?? {}) }, fallback: { ...DEFAULT_FALLBACK, ...saved.fallback }, hosted };
   }
 
   get() {
@@ -187,6 +192,12 @@ export class SettingsStore {
         if (typeof v !== 'boolean') throw new Error(`${k} must be true or false.`);
       } else if (k === 'maxLogEntries') {
         if (!Number.isInteger(v) || v < 10 || v > 10000) throw new Error('maxLogEntries must be a whole number from 10 to 10000.');
+      } else if (k === 'pageReaderPrompt') {
+        if (!['', 'pending', 'accepted', 'declined'].includes(v)) throw new Error('pageReaderPrompt must be empty, pending, accepted or declined.');
+      } else if (k === 'workspaceFolder') {
+        if (typeof v !== 'string' || v.length > 300 || v.includes('\0')) throw new Error('workspaceFolder must be a folder path (up to 300 characters), or empty to use the default folder.');
+        if (v !== '' && (!path.isAbsolute(v) || path.resolve(v) === path.parse(path.resolve(v)).root)) throw new Error('workspaceFolder must be a full folder path, not the top of a drive.');
+        next[k] = v === '' ? '' : path.resolve(v);
       } else if (k === 'searxngUrl') {
         next[k] = checkUrl('searxngUrl', v, { allowEmpty: true });
         continue;
@@ -238,9 +249,20 @@ export class GrantStore {
     }
   }
 
-  isEnabled(id) { return Boolean(this.data[id]); }
+  isEnabled(id) { return Boolean(this.data[id]) && !this.data[id].declined; }
 
-  granted(id) { return this.data[id]?.permissions ?? []; }
+  /** True when the user switched this one off themselves, so an automatic default never switches it back on. */
+  wasDeclined(id) { return this.data[id]?.declined === true; }
+
+  /** Switches a default on unless the user already chose for it. Returns whether it is on afterwards. */
+  enableByDefault(id, permissions) {
+    if (this.data[id]) return this.isEnabled(id);
+    this.data[id] = { permissions: [...permissions], enabledAt: new Date().toISOString(), default: true };
+    writePrivate(this.file, this.data);
+    return true;
+  }
+
+  granted(id) { return this.isEnabled(id) ? this.data[id].permissions : []; }
 
   enable(id, permissions) {
     this.data[id] = { permissions: [...permissions], enabledAt: new Date().toISOString() };
@@ -248,7 +270,7 @@ export class GrantStore {
   }
 
   disable(id) {
-    delete this.data[id];
+    this.data[id] = { permissions: [], declined: true, declinedAt: new Date().toISOString() };
     writePrivate(this.file, this.data);
   }
 }

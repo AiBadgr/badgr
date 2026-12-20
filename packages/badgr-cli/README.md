@@ -43,7 +43,18 @@ badgr receipts
 
 ---
 
-## Serve a model on your own computer: `badgr launch <model>`
+## Run AI on your own computer: `badgr local`
+
+```bash
+npm install -g badgr-cli
+badgr local                 # sets up and starts Badgr Local: installs the runtime, picks a model that fits this computer, downloads it and opens the control panel
+```
+
+Badgr Local gives your local models built-in web search, page reading, file analysis and code execution through one
+OpenAI-compatible API. Automatic setup: it uses Ollama if it is installed and its built-in llama.cpp if not, and installs
+its private search on first launch. Free, local and no account.
+
+To serve one model directly, use `badgr launch <model>`:
 
 ```bash
 badgr launch qwen3:8b       # uses your Ollama, asks before downloading, serves it, opens the Badgr Local control panel

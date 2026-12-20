@@ -75,7 +75,7 @@ async function boot({ models = [TINY, BIG], listed, installed = false, autoStart
   };
   rt = new LlamaCppRuntime({ dir, binary: () => (binaryPresent ? FAKE_BIN : null), fetchImpl: hub, spawnImpl, startTimeoutMs: 8000 });
   if (settingsPatch) fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(settingsPatch));
-  app = createLocalServer({ configDir: dir, ollama: rt, detect: async () => machine, registryFetch: hub, recommendCandidates: candidates, installRuntime: async () => { binaryPresent = true; }, autoStart });
+  app = createLocalServer({ configDir: dir, ollama: rt, detect: async () => machine, registryFetch: hub, recommendCandidates: candidates, installRuntime: async () => { binaryPresent = true; }, autoStart, hostedFetch: async () => { throw new Error('offline'); } });
   base = `http://127.0.0.1:${(await app.listen(0)).port}`;
 }
 const stopApp = async () => { await rt?.stop(); await app?.close(); app = null; };
@@ -99,7 +99,7 @@ describe('1. clean machine, no runtime, no model, no Ollama: opening Badgr sets 
     expect(r.status).toBe(200);
     expect((await mgmt('/api/settings')).status).toBe(200);
   });
-  it('remembers the model that worked and never turns on paid cloud or hosted tools by itself', async () => {
+  it('remembers the model that worked and never turns on paid cloud by itself (only the free hosted search fallback is on)', async () => {
     await boot();
     await until(settled);
     const body = await (await mgmt('/api/settings')).json();
@@ -107,7 +107,7 @@ describe('1. clean machine, no runtime, no model, no Ollama: opening Badgr sets 
     expect(s.lastWorkingModel).toBe(nameOf(BIG));
     expect(s.fallback.enabled).toBe(false);
     expect(s.features.cloudBackup).toBe(false);
-    expect(s.hosted.enabled).toBe(false);
+    expect(s.hosted.enabled).toBe(true);   // the free web search/read fallback, on by default with no approval step
     expect(hubCalls.every((u) => /^https:\/\/huggingface\.co\//.test(u))).toBe(true);   // the only host it contacted
   });
   it('starts llama-server with a context sized to the computer and a single slot', async () => {
@@ -469,8 +469,11 @@ describe('the Badgr logo', () => {
     const r = await fetch(`${base}/logo.png`);
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toBe('image/png');
-    const home = fs.readFileSync(new URL('../../../frontend/public/favicon.png', import.meta.url));
-    expect(Buffer.from(await r.arrayBuffer()).equals(home)).toBe(true);   // the very same mark as the home page
+    const served = Buffer.from(await r.arrayBuffer());
+    expect(served.equals(fs.readFileSync(new URL('../src/logo.png', import.meta.url)))).toBe(true);
+    // In the private monorepo it must also be the very same mark as the home page; the public export has no frontend/.
+    const homeUrl = new URL('../../../frontend/public/favicon.png', import.meta.url);
+    if (fs.existsSync(homeUrl)) expect(served.equals(fs.readFileSync(homeUrl))).toBe(true);
     const ui = fs.readFileSync(new URL('../src/ui.html', import.meta.url), 'utf8');
     expect(ui).toContain('url(/logo.png)');
     expect(ui).toContain('rel="icon"');

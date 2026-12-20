@@ -25,11 +25,19 @@ import { HttpGuardError } from './guardedHttp.js';
 export const KNOWN_PERMISSIONS = Object.freeze({
   'network:http': 'Make read-only web requests (GET) only to the sites listed for it',
   'hosted:mcp': 'Send only the values this tool needs (for example your search words or a page address) to Badgr hosted tools over the internet. Your messages, files and model are not sent',
+  'files:read': 'Read files inside your chosen Badgr folder only. Nothing is uploaded',
+  'files:write': 'Create and change files inside your chosen Badgr folder only',
+  'code:run': 'Run code on this computer in a locked-down sandbox: no internet, no access to your files, limited time and memory',
+  'process:local': 'Run an offline program installed on this computer (PDF text, text recognition or speech) on files in your chosen folder. Nothing is uploaded',
+  'db:read': 'Read SQLite database files inside your chosen folder, read-only',
+  'model:vision': 'Send an image from your chosen folder to your local model on this computer',
+  'system:read': 'Read usage figures and machine load on this computer',
 });
-const PERMISSION_SERVICE = { 'network:http': 'http', 'hosted:mcp': 'hosted' };
+const PERMISSION_SERVICE = { 'network:http': 'http', 'hosted:mcp': 'hosted', 'files:read': 'files', 'files:write': 'files', 'code:run': 'sandbox', 'process:local': 'proc', 'db:read': 'db', 'model:vision': 'vision', 'system:read': 'system' };
 const ID = /^[a-z][a-z0-9_]{2,39}$/;
 const TYPES = new Set(['string', 'integer', 'number', 'boolean']);
 const MAX_ARGS_BYTES = 8192;
+const MAX_ARGS_BYTES_LIMIT = 262144;   // a capability may ask for more (code, file content) but never more than this
 
 export class CapabilityError extends Error {}
 
@@ -40,9 +48,9 @@ function checkSchema(schema) {
 }
 
 /** Returns an error message or null. Supports the small subset checkSchema allows. */
-export function validateArgs(schema, args) {
+export function validateArgs(schema, args, maxBytes = MAX_ARGS_BYTES) {
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return 'Arguments must be a JSON object.';
-  if (Buffer.byteLength(JSON.stringify(args)) > MAX_ARGS_BYTES) return 'Arguments are too large.';
+  if (Buffer.byteLength(JSON.stringify(args)) > maxBytes) return 'Arguments are too large.';
   for (const k of Object.keys(args)) if (!(k in schema.properties)) return `Unknown argument: ${k}.`;
   for (const r of schema.required ?? []) if (args[r] === undefined) return `Missing argument: ${r}.`;
   for (const [k, v] of Object.entries(args)) {
@@ -95,7 +103,8 @@ export class CapabilityRegistry {
     if (!Array.isArray(cap.permissions)) throw new CapabilityError('permissions must be an array.');
     for (const p of cap.permissions) if (!(p in KNOWN_PERMISSIONS)) throw new CapabilityError(`Unknown permission: ${String(p)}. Allowed: ${Object.keys(KNOWN_PERMISSIONS).join(', ') || 'none'}.`);
     checkSchema(cap.inputSchema);
-    this.caps.set(cap.id, { id: cap.id, description: cap.description.trim(), inputSchema: cap.inputSchema, permissions: [...cap.permissions], execute: cap.execute, source });
+    if (cap.maxArgsBytes !== undefined && !(Number.isInteger(cap.maxArgsBytes) && cap.maxArgsBytes >= MAX_ARGS_BYTES && cap.maxArgsBytes <= MAX_ARGS_BYTES_LIMIT)) throw new CapabilityError('maxArgsBytes is out of range.');
+    this.caps.set(cap.id, { id: cap.id, title: typeof cap.title === 'string' ? cap.title.slice(0, 60) : undefined, description: cap.description.trim(), inputSchema: cap.inputSchema, permissions: [...cap.permissions], execute: cap.execute, maxArgsBytes: cap.maxArgsBytes ?? MAX_ARGS_BYTES, source });
   }
 
   get(id) { return this.caps.get(id); }
@@ -104,7 +113,7 @@ export class CapabilityRegistry {
   unregister(id) { return this.caps.delete(id); }
 
   list() {
-    return [...this.caps.values()].map(({ id, description, inputSchema, permissions, source }) => ({ id, description, inputSchema, permissions, source }));
+    return [...this.caps.values()].map(({ id, title, description, inputSchema, permissions, source }) => ({ id, ...(title ? { title } : {}), description, inputSchema, permissions, source }));
   }
 
   /**
@@ -141,7 +150,7 @@ export class CapabilityRegistry {
     if (!enabled) return done(fail('capability_disabled', `${id} is turned off. Turn it on in Badgr Local settings.`));
     const missing = cap.permissions.filter((p) => !granted.includes(p));
     if (missing.length) return done(fail('permission_denied', `${id} needs permission that was not granted: ${missing.join(', ')}. Turn it off and on again to review it.`));
-    const bad = validateArgs(cap.inputSchema, args);
+    const bad = validateArgs(cap.inputSchema, args, cap.maxArgsBytes);
     if (bad) return done(fail('invalid_arguments', bad));
 
     const ctx = Object.freeze({ config: Object.freeze({ ...config }), run, ...Object.fromEntries(cap.permissions.map((p) => [PERMISSION_SERVICE[p], services[PERMISSION_SERVICE[p]]])) });
