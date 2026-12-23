@@ -20,5 +20,9 @@ The local API is OpenAI-compatible: set `base_url` to `http://127.0.0.1:<port>/v
 - packages/badgr-run-action: GitHub Action for cost-capped GPU jobs
 - client: OpenAI-compatible TypeScript and Python clients
 
+## Cloud GPU
+- `badgr login`, then `badgr run`, `badgr serve <model>`, `badgr launch <agent> "<task>"`, `badgr notebook start`, `badgr batch run`, `badgr train lora`. Every job has `--max-cost`, logs, teardown and a receipt.
+- badgr-run-action: GitHub Action for cost-capped jobs in CI
+
 ## Optional
 - Earn with your GPU: https://aibadgr.com/earn
