@@ -28,6 +28,8 @@ export const SERVE_REQUEST_FIELDS = Object.freeze([
   'model',
   'mounts',
   'name',
+  'persistent_storage_gb',
+  'persistent_storage_path',
   'port',
   'profile',
   'profile_version',

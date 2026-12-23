@@ -1007,6 +1007,35 @@ Workloads are created by passing `--save <name>` to `badgr run`. The scheduler a
 
 ---
 
+### `badgr notebook`
+
+A private GPU Jupyter notebook with storage that stays between sessions. It is a hosted Serve (`POST /v1/serve`) with `persistent_storage_gb`, so spend limits, credit reservation, receipts and `badgr down` are the existing ones.
+
+```bash
+badgr notebook start --storage 10 --max-hours 4 --max-cost 6   # shows GPU, spend limit, storage and balance, then asks
+badgr notebook open <deployment-id>                              # same link, same running session
+# Storage is 10 GB or more.
+badgr notebook start --run "python train.py" --storage 20 --max-hours 4 --max-cost 8   # training that does not need the browser
+# Bring data: in a notebook terminal, download it onto /workspace (for example `wget <link>` or `pip install gdown && gdown <drive-link>`). Not yet tried at 10 GB.
+badgr down <deployment-id>                                       # stops the GPU; the storage stays
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--gpu <type>` | `AUTO` | Preferred NVIDIA GPU type. If none is free, another may be used within `--max-price`; the one you get is printed once it starts. |
+| `--max-price <usd/hr>` | per GPU, else `2.50` | Hourly limit, sent to the server. No GPU billed above it is started, including a fallback. If nothing is free at that price, nothing starts. |
+| `--storage <GB>` | `10` | Private storage mounted at `/workspace` (1 to 200). Reused by every later notebook on your account. |
+| `--max-hours <h>` | `4` | The GPU stops by itself after this long. |
+| `--max-cost <usd>` | computed | Spend limit. The start is refused if your balance cannot cover it. |
+| `--run "<command>"` | none | Start this command in the background in `/workspace`. It keeps going if you close the browser. Output goes to `run.log` and `badgr logs <id>`, ending with the exit code. The GPU still stops at the time or spend limit. The command is saved with the session, so keep secrets out of it. |
+| `--yes` | off | Skip the confirmation (required in a non-interactive shell). |
+
+- Notebook access is a random token passed as an environment variable and saved in `~/.badgr/deployments.json` (owner-only). The link contains the token, so treat it as a password.
+- The storage volume is named from your account, so no other customer can attach it. If it cannot be created or attached, nothing starts: there is no fallback that runs the GPU without your files, and a capacity retry never drops it.
+- Storage is on one provider only, so notebook starts are limited to that provider's GPUs.
+- `badgr_checkpoint_demo.py` is copied into `/workspace` on first start (never overwritten). It trains on the GPU, writes checkpoints atomically to `/workspace/checkpoints`, and resumes from the newest one that loads; with none it says it is starting from step 0. Run it with `nohup` to keep training after the browser closes.
+- Storage keeps costing after the GPU stops. The estimate printed before the start is the provider's published rate; it is not yet metered into receipts.
+
 ### `badgr workspace`
 
 Manage workspace trackers. A workspace is a named cost and job aggregation bucket — link multiple runs to one workspace to track total spend and job history together.

@@ -36,12 +36,12 @@ async function connectSupply(args, chalk, deps) {
     if (!consent && process.stdin.isTTY && process.stdout.isTTY) {
       const { confirm } = await import('@inquirer/prompts');
       consent = await confirm({
-        message: 'Allow this device to execute paid Badgr jobs under the supplier terms at https://aibadgr.com/supply?',
+        message: 'Allow this device to execute paid Badgr jobs under the supplier terms at https://aibadgr.com/earn?',
         default: false,
       });
     }
     if (!consent) {
-      console.error(chalk.red('  Supplier setup requires consent. Review https://aibadgr.com/supply and use --accept-supplier-terms to opt in.'));
+      console.error(chalk.red('  Supplier setup requires consent. Review https://aibadgr.com/earn and use --accept-supplier-terms to opt in.'));
       process.exitCode = 1;
       return;
     }

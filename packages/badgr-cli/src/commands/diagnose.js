@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { isAbsolute } from 'path';
 import { classifyPastedInput } from 'badgr-shared';
 import { callApi } from '../api.js';
 import { ensureLoggedIn } from '../onboarding.js';
@@ -336,7 +337,8 @@ function _localPathCandidates(e) {
     if (typeof value !== 'string') return;
     const s = value.trim().replace(/^['"]|['"]$/g, '');
     if (!s || /^https?:\/\//i.test(s)) return;
-    if (s.startsWith('/') || s.startsWith('./') || s.startsWith('../') || s.startsWith('~/')) {
+    // isAbsolute also recognises C:\... and UNC paths on Windows; on Linux and macOS it is the same as startsWith('/').
+    if (isAbsolute(s) || s.startsWith('./') || s.startsWith('../') || s.startsWith('~/')) {
       candidates.add(s);
     }
   };

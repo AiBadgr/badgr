@@ -76,6 +76,7 @@ export class OllamaClient {
       name: m.name,
       sizeBytes: m.size ?? null,
       modifiedAt: m.modified_at ?? null,
+      digest: m.digest ?? null,
       parameterSize: m.details?.parameter_size ?? null,
       quantization: m.details?.quantization_level ?? null,
       // A rough planning figure (weights plus runtime overhead), labelled as an estimate in the UI.

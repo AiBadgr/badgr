@@ -53,7 +53,7 @@ try {
   await page.goto(base);
 
   // Chat: four tabs, no Search or Research boxes, and the skills line follows the model's measured tool support.
-  assert.deepEqual(await page.locator('nav button:visible').allInnerTexts(), ['Overview', 'Models', 'Skills', 'Playground', 'Settings']);
+  assert.deepEqual(await page.locator('nav button:visible').allInnerTexts(), ['Overview', 'Models', 'Tools', 'Playground', 'Settings']);
 
   // Overview is the landing page: the real address, Connect an app as the main action, and a guide that shows the key once.
   await page.locator('#local-ai').waitFor();
@@ -76,13 +76,13 @@ try {
   await page.locator('#connect-guide').waitFor({ state: 'detached' });
   assert.equal(await page.locator('#guide-key').count(), 0);                              // gone after Done, never recoverable
   await page.click('#tab-chat');
-  assert.match(await page.locator('.hero p').innerText(), /Test your local model and skills before connecting an app\./);
+  assert.match(await page.locator('.hero p').innerText(), /Test your local model and tools before connecting an app\./);
   assert.equal(await page.locator('#connect-api').innerText(), 'Connect an app');
   await page.locator('#skills-line').waitFor();
   assert.equal(await page.locator('#play-search, #play-research').count(), 0);
-  assert.equal(await page.locator('#skills-line').innerText(), 'Skills: Off for this model');
+  assert.equal(await page.locator('#skills-line').innerText(), 'Tools: Off for this model');
   await page.selectOption('select[aria-label=Model]', OTHER);
-  assert.equal(await page.locator('#skills-line').innerText(), 'Skills: Automatic');
+  assert.equal(await page.locator('#skills-line').innerText(), 'Tools: Automatic');
   await page.selectOption('select[aria-label=Model]', WEAK);
 
   // Streamed answer: latency, first token and speed are shown from measurements.
@@ -155,16 +155,16 @@ try {
   let t = await readyScreen();
   assert.match(await page.locator('#ready-privacy').innerText(), /Your AI runs locally\. Web searches use an internet service\. You can change this in Settings\./);
   assert.match(t, /Checked your computer[\s\S]*Started your local model/);
-  assert.match(t, /Some skills need setup: [\s\S]*The others are ready/);          // a missing speech engine: never a green "Skills are ready"
-  assert.doesNotMatch(t, /\u2713 Skills are ready/);
+  assert.match(t, /Some tools need setup: [\s\S]*The others are ready/);          // a missing speech engine: never a green "Tools are ready"
+  assert.doesNotMatch(t, /\u2713 Tools are ready/);
   ready.level = 'not_recommended'; t = await readyScreen();                         // the LOADED model (found by name) cannot use skills automatically
-  assert.match(t, /Skills are off for this model/); assert.doesNotMatch(t, /\u2713 Skills/);
+  assert.match(t, /Tools are off for this model/); assert.doesNotMatch(t, /\u2713 Tools/);
   ready.level = 'unverified'; ready.allReady = true; t = await readyScreen();       // everything checked, model not verified: ready, with the caveat
-  assert.match(t, /\u2713 Skills are ready\. This model has not been verified/);
+  assert.match(t, /\u2713 Tools are ready\. This model has not been verified/);
   ready.level = 'verified'; t = await readyScreen();                                // everything checked and verified: plain ready
-  assert.match(t, /\u2713 Skills are ready/); assert.doesNotMatch(t, /not been verified|need setup|Not checked/);
+  assert.match(t, /\u2713 Tools are ready/); assert.doesNotMatch(t, /not been verified|need setup|Not checked/);
   ready.image = true; t = await readyScreen();                                      // an enabled skill the server cannot check yet is said, not ticked
-  assert.match(t, /Not checked yet: Image understanding/); assert.doesNotMatch(t, /\u2713 (Core )?Skills are ready/);
+  assert.match(t, /Not checked yet: Image understanding/); assert.doesNotMatch(t, /\u2713 (Core )?Tools are ready/);
   ready.image = false;
   await page.click('#open-chat');
   await page.locator('#setup-ready').waitFor({ state: 'detached' });

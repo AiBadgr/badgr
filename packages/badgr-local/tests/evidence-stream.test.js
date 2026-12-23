@@ -45,11 +45,11 @@ const play = (base, extra) => fetch(`${base}/api/playground`, { method: 'POST', 
 const streamed = async (r) => (await r.text()).split('\n\n').map((e) => e.replace(/^data: /, '')).filter((e) => e && e !== '[DONE]').map((e) => { try { return JSON.parse(e); } catch { return null; } }).filter(Boolean).map((o) => o.choices?.[0]?.delta?.content ?? '').join('');
 
 describe('a model-written evidence block never reaches the person', () => {
-  it('plain stream (no skills)', async () => {
+  it('plain stream (no tools)', async () => {
     const out = await streamed(await play(await start(FAKE, { skillsOn: false }), { stream: true }));
     expect(out).toBe('Over five days that is $1300.');
   });
-  it('tool-capable stream (skills on, no tool called)', async () => {
+  it('tool-capable stream (tools on, no tool called)', async () => {
     const out = await streamed(await play(await start(FAKE, { skillsOn: true }), { stream: true }));
     expect(out).not.toMatch(/Checked by tools|13000/);
     expect(out).toContain('Over five days that is $1300.');

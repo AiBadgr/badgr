@@ -20,11 +20,20 @@ export const CANDIDATE_REPOS = Object.freeze([
   { repo: 'Qwen/Qwen2.5-1.5B-Instruct-GGUF', title: 'Qwen2.5 1.5B Instruct', params: 1.5 },
   { repo: 'Qwen/Qwen2.5-0.5B-Instruct-GGUF', title: 'Qwen2.5 0.5B Instruct', params: 0.5 },
 ]);
+/** Coding: the same sizes of Qwen2.5-Coder. Used when the person says they want to write code. */
+export const CODING_CANDIDATE_REPOS = Object.freeze([
+  { repo: 'bartowski/Qwen2.5-Coder-32B-Instruct-GGUF', title: 'Qwen2.5 Coder 32B Instruct', params: 32 },
+  { repo: 'bartowski/Qwen2.5-Coder-14B-Instruct-GGUF', title: 'Qwen2.5 Coder 14B Instruct', params: 14 },
+  { repo: 'bartowski/Qwen2.5-Coder-7B-Instruct-GGUF', title: 'Qwen2.5 Coder 7B Instruct', params: 7 },
+  { repo: 'Qwen/Qwen2.5-Coder-3B-Instruct-GGUF', title: 'Qwen2.5 Coder 3B Instruct', params: 3 },
+  { repo: 'Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF', title: 'Qwen2.5 Coder 1.5B Instruct', params: 1.5 },
+  { repo: 'Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF', title: 'Qwen2.5 Coder 0.5B Instruct', params: 0.5 },
+]);
 // The quantisation is chosen per computer: the usual 4-bit file, and a slightly smaller one only if that is what makes the model fit.
 const QUANT_ORDER = ['Q4_K_M', 'Q4_K_S', 'Q3_K_M'];
 const RANK = { verified: 0, unverified: 1, not_recommended: 2 };
 
-export async function recommendModels({ machine, installed = [], fetchImpl = globalThis.fetch, candidates = CANDIDATE_REPOS }) {
+export async function recommendModels({ machine, installed = [], fetchImpl = globalThis.fetch, candidates = CANDIDATE_REPOS, preferInstalled = false }) {
   const budget = memoryBudget(machine);
   const settled = await Promise.allSettled(candidates.map((c) => listHfVariants(`hf.co/${c.repo}`, { budget, installed: installed.map((m) => m.name), fetchImpl })));
   const out = [];
@@ -42,7 +51,7 @@ export async function recommendModels({ machine, installed = [], fetchImpl = glo
   const vram = Math.max(0, ...(machine?.gpus ?? []).map((g) => (g.memoryTotalMb ?? 0) * 1024 ** 2));
   const band = preferredParams(Math.max(machine?.memory?.totalBytes ?? 0, vram));
   const zone = (m) => (m.params === null || (m.params >= band.min && m.params <= band.max) ? 0 : m.params < band.min ? 1 : 2);
-  out.sort((a, b) => (a.fit === 'tight') - (b.fit === 'tight') || zone(a) - zone(b) || (zone(a) === 2 ? (a.params ?? 0) - (b.params ?? 0) : (b.params ?? 0) - (a.params ?? 0)) || RANK[a.toolSupport.level] - RANK[b.toolSupport.level] || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0));
+  out.sort((a, b) => (a.fit === 'tight') - (b.fit === 'tight') || (preferInstalled ? Number(b.installed) - Number(a.installed) : 0) || zone(a) - zone(b) || (zone(a) === 2 ? (a.params ?? 0) - (b.params ?? 0) : (b.params ?? 0) - (a.params ?? 0)) || RANK[a.toolSupport.level] - RANK[b.toolSupport.level] || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0));
   const reachable = settled.some((r) => r.status === 'fulfilled');
   return { budget, models: out.map((m, i) => ({ ...m, recommended: i === 0 })), offline: !reachable };
 }

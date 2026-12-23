@@ -18,9 +18,11 @@ import { recommendModels } from '../src/recommend.js';
 import { planModel, preferredParams } from '../src/modelVariants.js';
 import { detectDiskFree } from '../src/machine.js';
 import { parseListDevices, detectAcceleration } from '../src/llamaBinary.js';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { NO_SHEBANG_EXEC, spawnFake } from './helpers/platform.js';
 
-const FAKE_BIN = new URL('./helpers/fake-llama-server.mjs', import.meta.url).pathname;
-const BIN_ENTRY = new URL('../bin/badgr-local.js', import.meta.url).pathname;
+const FAKE_BIN = fileURLToPath(new URL('./helpers/fake-llama-server.mjs', import.meta.url));
+const BIN_ENTRY = fileURLToPath(new URL('../bin/badgr-local.js', import.meta.url));
 const GiB = 1024 ** 3;
 const mk = (over = {}) => ({ hostname: 'box', platform: 'linux', release: '6', arch: 'x64', cpu: { model: 'cpu', cores: 8 }, memory: { totalBytes: 16 * GiB, freeBytes: 12 * GiB, availableBytes: 12 * GiB }, disk: { freeBytes: 200 * GiB }, gpus: [], accelerator: 'none', ...over });
 
@@ -71,7 +73,7 @@ async function boot({ models = [TINY, BIG], listed, installed = false, autoStart
   const spawnImpl = (bin, args, opts) => {
     spawns.push(args);
     if (failWhen && failWhen(args)) return spawn(process.execPath, ['-e', 'process.stderr.write("out of memory"); process.exit(9)'], opts);
-    return spawn(bin, args, opts);
+    return spawnFake(bin, args, opts);
   };
   rt = new LlamaCppRuntime({ dir, binary: () => (binaryPresent ? FAKE_BIN : null), fetchImpl: hub, spawnImpl, startTimeoutMs: 8000 });
   if (settingsPatch) fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(settingsPatch));
@@ -84,7 +86,7 @@ const chat = (k, model) => fetch(`${base}/v1/chat/completions`, { method: 'POST'
 const modelsDir = () => path.join(dir, 'models');
 
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'badgr-local-zc-')); fs.writeFileSync(path.join(dir, 'capabilities.json'), '{}'); hubDown = false; interruptAfter = null; hubCalls = []; resumed = 0; spawns = []; machine = mk(); failWhen = null; });
-afterEach(async () => { await stopApp(); });
+afterEach(async () => { await stopApp(); fs.rmSync(dir, { recursive: true, force: true }); });   // the folder holds model files, so it must not be left behind
 
 describe('1. clean machine, no runtime, no model, no Ollama: opening Badgr sets everything up', () => {
   it('detects the computer, installs the runtime, downloads the model, starts and verifies it, then the API answers', async () => {
@@ -181,7 +183,10 @@ describe('5. a model downloaded earlier that is too large for now', () => {
   /** A sparse 20 GB file: it reports its real size to the runtime without using the disk. */
   const plantOversized = () => {
     const d = path.join(modelsDir(), 'acme_huge-GGUF'); fs.mkdirSync(d, { recursive: true });
-    const f = path.join(d, 'huge-Q4_K_M.gguf'); fs.closeSync(fs.openSync(f, 'w')); fs.truncateSync(f, 20e9);
+    const f = path.join(d, 'huge-Q4_K_M.gguf'); fs.closeSync(fs.openSync(f, 'w'));
+    // Linux and macOS make a longer empty file sparse by themselves; on Windows it must be marked sparse first, or the 20 GB is really written.
+    if (process.platform === 'win32') execFileSync('fsutil', ['sparse', 'setflag', f]);
+    fs.truncateSync(f, 20e9);
     fs.writeFileSync(path.join(d, 'huge-Q4_K_M.json'), JSON.stringify({ name: 'hf.co/acme/huge-GGUF:Q4_K_M', repo: 'acme/huge-GGUF', quant: 'Q4_K_M', file: 'huge-Q4_K_M.gguf', sizeBytes: 20e9, downloadedAt: new Date().toISOString() }));
     return 'hf.co/acme/huge-GGUF:Q4_K_M';
   };
@@ -252,7 +257,7 @@ describe('7. an interrupted download', () => {
     let fetches = 0;
     const flaky = async (u, init) => { if (String(u).includes('/resolve/')) { fetches += 1; throw new Error('down'); } return hub(u, init); };
     binaryPresent = true;
-    rt = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, fetchImpl: flaky, startTimeoutMs: 8000 });
+    rt = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, spawnImpl: spawnFake, fetchImpl: flaky, startTimeoutMs: 8000 });
     app = createLocalServer({ configDir: dir, ollama: rt, detect: async () => machine, registryFetch: flaky, recommendCandidates: [CANDIDATES[1]], autoStart: true });
     base = `http://127.0.0.1:${(await app.listen(0)).port}`;
     const fin = await until(settled, 20000);
@@ -303,7 +308,7 @@ describe('9. not enough disk space', () => {
     const realCreate = fs.createWriteStream;
     fs.createWriteStream = (...a) => { const s = realCreate(...a); const w = s.write.bind(s); s.write = () => { setImmediate(() => s.emit('error', Object.assign(new Error('full'), { code: 'ENOSPC' }))); return w(Buffer.alloc(0)); }; return s; };
     try {
-      rt = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, fetchImpl: hub });
+      rt = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, spawnImpl: spawnFake, fetchImpl: hub });
       await expect(rt.pull(nameOf(TINY))).rejects.toMatchObject({ code: 'disk_full' });
     } finally { fs.createWriteStream = realCreate; }
   });
@@ -319,7 +324,7 @@ describe('10. repeated launches never duplicate the model process', () => {
     expect(spawns).toHaveLength(1);
     expect(hubCalls.filter((u) => u.includes('/resolve/'))).toHaveLength(1);
   });
-  it('launching the program twice reuses the first one: one gateway, one llama-server', async () => {
+  it.skipIf(NO_SHEBANG_EXEC)('launching the program twice reuses the first one: one gateway, one llama-server', async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'badgr-local-bin-'));
     fs.writeFileSync(path.join(home, 'capabilities.json'), '{}');
     const d = path.join(home, 'models', 'acme_tiny-GGUF'); fs.mkdirSync(d, { recursive: true });
@@ -364,7 +369,7 @@ describe('11. real Playground and external API requests on the model it chose', 
 describe('readiness is real: the API is not "ready" while llama-server is still starting', () => {
   it('reports no running model, and stage "loading", until the health check passes', async () => {
     // llama-server that takes 700 ms to open its port, as a large model does.
-    const slow = (bin, args, opts) => spawn(process.execPath, ['-e', `setTimeout(() => import(${JSON.stringify(FAKE_BIN)}), 700)`, '--', ...args], opts);
+    const slow = (bin, args, opts) => spawn(process.execPath, ['-e', `setTimeout(() => import(${JSON.stringify(pathToFileURL(FAKE_BIN).href)}), 700)`, '--', ...args], opts);
     binaryPresent = true;
     const hub = fakeHub([TINY]);
     rt = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, fetchImpl: hub, spawnImpl: slow, startTimeoutMs: 8000 });
@@ -407,7 +412,7 @@ describe('R5/R11 ready means verified, and setup stays on screen until then', ()
   it('the API is not ready while the verification completion has not succeeded, even though llama-server is healthy', async () => {
     binaryPresent = true;
     const hub = fakeHub([TINY]);
-    rt = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, fetchImpl: hub, startTimeoutMs: 8000 });
+    rt = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, spawnImpl: spawnFake, fetchImpl: hub, startTimeoutMs: 8000 });
     const realRequest = rt.request.bind(rt);
     let release; const gate = new Promise((r) => { release = r; });
     rt.request = async (...a) => { if (a[0] === '/v1/chat/completions') await gate; return realRequest(...a); };   // the verification request is held
@@ -422,7 +427,7 @@ describe('R5/R11 ready means verified, and setup stays on screen until then', ()
   it('a failed verification is a failure, never a ready API', async () => {
     binaryPresent = true;
     const hub = fakeHub([TINY]);
-    rt = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, fetchImpl: hub, startTimeoutMs: 8000 });
+    rt = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, spawnImpl: spawnFake, fetchImpl: hub, startTimeoutMs: 8000 });
     rt.request = async () => ({ choices: [] });
     app = createLocalServer({ configDir: dir, ollama: rt, detect: async () => machine, registryFetch: hub, recommendCandidates: [CANDIDATES[1]], autoStart: true });
     base = `http://127.0.0.1:${(await app.listen(0)).port}`;

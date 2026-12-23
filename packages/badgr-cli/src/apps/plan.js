@@ -6,7 +6,8 @@ import { statSync } from 'fs';
 import { estimateModelFit } from '../gpuDoctor/modelFit.js';
 import { redactLine } from '../gpuDoctor/redact.js';
 import { classifyLog } from '../gpuDoctor/logClassifier.js';
-import { isAbsolute, normalize } from 'path';
+import { posix } from 'path';
+const { isAbsolute, normalize } = posix; // mount specs are POSIX paths on every host OS, so the forbidden-path check can't be sidestepped by Windows separators
 
 export class AppsError extends Error {
   constructor(code, message) {

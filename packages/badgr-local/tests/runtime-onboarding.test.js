@@ -16,8 +16,10 @@ import { LlamaCppRuntime } from '../src/llamacpp.js';
 import { launchModel } from '../src/launch.js';
 import { runtimeStatus } from '../src/runtimeStatus.js';
 import { recommendModels } from '../src/recommend.js';
+import { fileURLToPath } from 'node:url';
+import { NO_SHEBANG_EXEC, spawnFake } from './helpers/platform.js';
 
-const FAKE_BIN = new URL('./helpers/fake-llama-server.mjs', import.meta.url).pathname;
+const FAKE_BIN = fileURLToPath(new URL('./helpers/fake-llama-server.mjs', import.meta.url));
 const machine = { hostname: 'box', platform: 'linux', release: '6', arch: 'x64', cpu: { model: 'cpu', cores: 8 }, memory: { totalBytes: 16e9, freeBytes: 8e9, availableBytes: 8e9 }, gpus: [], accelerator: 'none' };
 const GGUF = Buffer.alloc(400000, 3);
 const sha = crypto.createHash('sha256').update(GGUF).digest('hex');
@@ -56,7 +58,7 @@ function fakeHub() {
 async function boot({ installed = false } = {}) {
   binaryPresent = installed;
   const hub = fakeHub();
-  rt = new LlamaCppRuntime({ dir, binary: () => (binaryPresent ? FAKE_BIN : null), fetchImpl: hub, startTimeoutMs: 8000 });
+  rt = new LlamaCppRuntime({ dir, binary: () => (binaryPresent ? FAKE_BIN : null), spawnImpl: spawnFake, fetchImpl: hub, startTimeoutMs: 8000 });
   app = createLocalServer({ configDir: dir, ollama: rt, detect: async () => machine, registryFetch: hub, recommendCandidates: CANDIDATES, installRuntime: async () => { binaryPresent = true; } });
   base = `http://127.0.0.1:${(await app.listen(0)).port}`;
   key = (await (await mgmt('/api/clients', { method: 'POST', body: { label: 'App' } })).json()).key;
@@ -193,7 +195,7 @@ describe('prevents reusing an incompatible gateway', () => {
     const hub = fakeHub();
     const other = createLocalServer({ configDir: fs.mkdtempSync(path.join(os.tmpdir(), 'badgr-local-other-')), ollama: new OllamaClient('http://127.0.0.1:9'), detect: async () => machine });
     const port = (await other.listen(0)).port;
-    const engine = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, fetchImpl: hub, startTimeoutMs: 8000 });
+    const engine = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, spawnImpl: spawnFake, fetchImpl: hub, startTimeoutMs: 8000 });
     await engine.pull(NAME);
     await expect(launchModel({ model: NAME, configDir: dir, port, llama: engine, registryFetch: hub, detect: async () => machine, ollama: { never: true } })).rejects.toMatchObject({ code: 'gateway_runtime_mismatch' });
     expect((await engine.loadedModels()).length).toBe(0);   // the engine this process started was stopped, nothing is left running
@@ -201,7 +203,7 @@ describe('prevents reusing an incompatible gateway', () => {
   });
 });
 
-describe('4. Playground streams, and shows the skills that ran and their sources', () => {
+describe('4. Playground streams, and shows the tools that ran and their sources', () => {
   const play = (body) => fetch(`${base}/api/playground`, { method: 'POST', headers: { 'x-badgr-local': '1', 'content-type': 'application/json' }, body: JSON.stringify({ model: NAME, stream: true, ...body }) });
   const events = (text) => text.split('\n\n').map((e) => e.replace(/^data: /, '')).filter((e) => e && e !== '[DONE]').map((e) => JSON.parse(e));
   it('streams a plain answer word by word with real usage and records first-word speed', async () => {
@@ -218,7 +220,7 @@ describe('4. Playground streams, and shows the skills that ran and their sources
     expect(log.entries[0]).toMatchObject({ client: 'Badgr Local Playground', httpStatus: 200 });
     expect(log.entries[0].ttftMs).toBeGreaterThan(0);
   });
-  it('streams an automatic-skills answer and ends with the skills that ran', async () => {
+  it('streams an automatic-skills answer and ends with the tools that ran', async () => {
     await boot({ installed: true });
     await rt.pull(NAME);
     const searx = await new Promise((resolve) => { const srv = http.createServer((q, s) => { s.writeHead(200, { 'content-type': 'application/json' }); s.end(JSON.stringify({ results: [{ title: 'A', url: 'https://a.example/x', content: 'about A' }] })); }); srv.listen(0, '127.0.0.1', () => resolve(srv)); });

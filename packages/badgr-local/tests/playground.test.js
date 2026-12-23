@@ -61,11 +61,11 @@ afterEach(async () => {
 
 
 describe('Playground tab', () => {
-  it('is the Chat tab: automatic skills with no Search or Research toggles, the metrics line and the local footer, and it does not auto-refresh while typing', async () => {
+  it('is the Chat tab: automatic tools with no Search or Research toggles, the metrics line and the local footer, and it does not auto-refresh while typing', async () => {
     const html = await (await fetch(base + '/')).text();
     expect(html).toContain("chat: ['ai-api', 'playground']");
     const ui = html.slice(html.indexOf('function renderPlayground'), html.indexOf('function renderModels'));
-    for (const text of ['Skills: ', 'Automatic', '+ New chat', 'Send', '/api/playground', 's latency', 's first token', ' tok/s', 'Cost ', '$0.00', 'RAM ', 'GPU: ']) expect(ui).toContain(text);
+    for (const text of ['Tools: ', 'Automatic', '+ New chat', 'Send', '/api/playground', 's latency', 's first token', ' tok/s', 'Cost ', '$0.00', 'RAM ', 'GPU: ']) expect(ui).toContain(text);
     expect(ui).not.toContain("id: 'play-search'");
     expect(ui).not.toContain("id: 'play-research'");
     expect(ui).not.toMatch(/search: play\./);                                // no flags are sent: the server chooses skills itself
@@ -74,7 +74,7 @@ describe('Playground tab', () => {
 });
 
 describe('POST /api/playground', () => {
-  it('chats with a local model with no skills and reports local, free', async () => {
+  it('chats with a local model with no tools and reports local, free', async () => {
     script = () => [200, msg('Hello there.')];
     const j = await (await ask()).json();
     expect(j).toMatchObject({ reply: 'Hello there.', route: 'local', costUsd: 0, toolCalls: 0, skills: [] });
@@ -114,7 +114,7 @@ describe('POST /api/playground', () => {
     expect(chatCalls()[0].body.messages.filter((m) => m.role !== 'system')).toHaveLength(13);
   });
 
-  it('search uses the turned-on web search skill and says it ran', async () => {
+  it('search uses the turned-on web search tool and says it ran', async () => {
     await mgmt('/api/settings', { method: 'PUT', body: { searxngUrl: searx.url } });
     await mgmt('/api/capabilities/web_search/enable', { method: 'POST' });
     const j = await (await ask({ search: true })).json();
@@ -124,7 +124,7 @@ describe('POST /api/playground', () => {
     expect(chatCalls()[0].body.tools.map((t) => t.function.name)).toEqual(['web_search']);
   });
 
-  it('asks to turn the skill on instead of silently enabling it, and sends nothing to the model', async () => {
+  it('asks to turn the tool on instead of silently enabling it, and sends nothing to the model', async () => {
     const r = await ask({ search: true });
     expect(r.status).toBe(409);
     expect(await r.json()).toMatchObject({ code: 'capability_off', capability: 'web_search' });
@@ -133,7 +133,7 @@ describe('POST /api/playground', () => {
     expect(caps.capabilities.find((c) => c.id === 'web_search').enabled).toBe(false);
   });
 
-  it('research offers search and the page reader with a research instruction, and not other skills', async () => {
+  it('research offers search and the page reader with a research instruction, and not other tools', async () => {
     await mgmt('/api/settings', { method: 'PUT', body: { searxngUrl: searx.url } });
     await mgmt('/api/capabilities/web_search/enable', { method: 'POST' });
     await mgmt('/api/capabilities/web_read_page/enable', { method: 'POST' });
@@ -145,14 +145,14 @@ describe('POST /api/playground', () => {
     expect(b.messages[0].content).toMatch(/source/i);
   });
 
-  it('research needs both skills on', async () => {
+  it('research needs both tools on', async () => {
     await mgmt('/api/capabilities/web_search/enable', { method: 'POST' });
     const r = await ask({ research: true });
     expect(r.status).toBe(409);
     expect((await r.json()).capability).toBe('web_read_page');
   });
 
-  it('search does not expose other turned-on skills to the model', async () => {
+  it('search does not expose other turned-on tools to the model', async () => {
     await mgmt('/api/capabilities/web_search/enable', { method: 'POST' });
     await mgmt('/api/capabilities/web_read_page/enable', { method: 'POST' });
     script = () => [200, msg('done')];
@@ -160,7 +160,7 @@ describe('POST /api/playground', () => {
     expect(chatCalls()[0].body.tools.map((t) => t.function.name)).toEqual(['web_search']);
   });
 
-  it('works with no account and no internet beyond the local model when no skill is used', async () => {
+  it('works with no account and no internet beyond the local model when no tool is used', async () => {
     script = () => [200, msg('offline answer')];
     expect((await (await ask()).json()).reply).toBe('offline answer');
   });

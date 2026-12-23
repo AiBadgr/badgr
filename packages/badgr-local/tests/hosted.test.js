@@ -104,7 +104,7 @@ describe('opt in and privacy', () => {
 });
 
 describe('discovery and consent', () => {
-  it('discovers approved tools as hosted skills that are ON by default (the user can turn each off), with their permissions and usage', async () => {
+  it('discovers approved tools as hosted tools that are ON by default (the user can turn each off), with their permissions and usage', async () => {
     const r = await (await turnOnHosted()).json();
     expect(r.capabilities.sort()).toEqual(['hosted_web_read_page', 'hosted_web_search']);
     expect(r.catalogueVersion).toBe('v1');
@@ -135,12 +135,12 @@ describe('discovery and consent', () => {
     expect(t.remotePermissions).toHaveLength(1);
     expect(t.remotePermissions[0].length).toBe(160);
   });
-  it('never replaces a local skill with a hosted one', async () => {
+  it('never replaces a local tool with a hosted one', async () => {
     tools = [{ ...searchTool, name: 'web_search' }];
     await turnOnHosted();
     expect((await (await mgmt('/api/capabilities')).json()).capabilities.find((c) => c.id === 'web_search').source).toBe('builtin');
   });
-  it('uses hosted search without asking, and honours a user who switched that skill off', async () => {
+  it('uses hosted search without asking, and honours a user who switched that tool off', async () => {
     await turnOnHosted();
     await mgmt('/api/capabilities/hosted_web_search/disable', { method: 'POST' });
     const r = await play({ search: true });
@@ -440,7 +440,7 @@ describe('on by default for a fresh install (PR 2124)', () => {
     expect(caps.filter((c) => c.source === 'hosted')).toEqual([]);
     expect(rpcCalls().length).toBe(before);   // nothing was contacted
   });
-  it('R2 upgrade: a hosted skill the user switched off stays off after discovery and after a restart; the other one is on', async () => {
+  it('R2 upgrade: a hosted tool the user switched off stays off after discovery and after a restart; the other one is on', async () => {
     const declined = { hosted_web_search: { permissions: [], declined: true } };
     await start({ existing: true, grants: { ...JSON.parse(NO_LOCAL_SKILLS), ...declined } });
     const on = async () => (await (await mgmt2('/api/capabilities')).json()).capabilities.filter((c) => c.source === 'hosted' && c.enabled).map((c) => c.id);

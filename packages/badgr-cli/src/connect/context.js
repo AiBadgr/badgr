@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { execFileSync } from 'child_process';
+import { fileURLToPath } from 'node:url';
 
 /**
  * Everything Connect touches in the outside world, in one injectable object so
@@ -20,7 +21,7 @@ export function makeContext(overrides = {}) {
     exec(file, args, opts = {}) {
       return execFileSync(file, args, { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'], ...opts });
     },
-    nativeDir: path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'native', 'macos'),
+    nativeDir: path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'native', 'macos'),
     now: () => Date.now(),
     ...overrides,
   };

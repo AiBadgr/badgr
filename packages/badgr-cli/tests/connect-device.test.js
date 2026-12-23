@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { execFileSync } from 'child_process';
+import { fileURLToPath } from 'node:url';
 
 const chalk = new Proxy({}, { get: () => (s) => s });
 const { parseSize, parseVmStat, detectDevice } = await import('../src/connect/hardware.js');
@@ -24,7 +25,7 @@ function ctxFor(platform, extra = {}) {
     dir: path.join(tmp, '.badgr', 'connect'),
     platform,
     uid: 501,
-    nativeDir: path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'native', 'macos'),
+    nativeDir: path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'native', 'macos'),
     now: () => 1_700_000_000_000,
     detectGpus: () => ({ vendor: null, gpus: [], driverVersion: null }),
     exec(file, args) {
@@ -220,7 +221,7 @@ describe('badgr connect on macOS', () => {
   });
 
   it('tells the daemon which folder to use when it is not the default, so the CLI and the daemon agree on where state lives', async () => {
-    const dir = path.join(tmp, 'a custom & <odd> folder');
+    const dir = path.join(tmp, process.platform === 'win32' ? 'a custom & odd folder' : 'a custom & <odd> folder'); // < and > are not valid in Windows file names
     await connectDevice([], chalk, { ctx: ctxFor('darwin', { dir }), out: capture().out });
     for (const label of ['com.aibadgr.connect', 'com.aibadgr.connect.watchdog']) {
       const plist = fs.readFileSync(path.join(tmp, 'Library', 'LaunchAgents', `${label}.plist`), 'utf8');
@@ -435,7 +436,7 @@ describe('existing connect behaviour is preserved', () => {
 const hasCc = (() => { try { execFileSync('cc', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 describe.skipIf(!hasCc)('native protection engine (C, portable tests)', () => {
   it('passes the policy engine test suite', () => {
-    const dir = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'native', 'macos');
+    const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'native', 'macos');
     const out = execFileSync('make', ['test', `OUT=${path.join(tmp, 'build')}`], { cwd: dir, encoding: 'utf8', timeout: 120000 });
     expect(out).toContain('ALL PASSED');
   }, 130000);                                   // compiles the engine with sanitizers (about 6 s here, longer on a loaded runner): the vitest default of 5 s is not enough

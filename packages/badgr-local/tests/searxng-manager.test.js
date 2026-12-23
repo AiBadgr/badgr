@@ -71,7 +71,7 @@ describe('first launch installs the pinned SearXNG, then runs it on this compute
     const secret = fs.readFileSync(path.join(dir, 'searxng', 'secret'), 'utf8');
     expect(secret).toMatch(/^[a-f0-9]{64}$/);
     expect(y).toContain(secret);
-    expect(fs.statSync(path.join(dir, 'searxng', 'secret')).mode & 0o077).toBe(0);
+    if (process.platform !== 'win32') expect(fs.statSync(path.join(dir, 'searxng', 'secret')).mode & 0o077).toBe(0); // Windows has no mode bits
     expect(y).not.toMatch(/ultrasecretkey/);
   });
 

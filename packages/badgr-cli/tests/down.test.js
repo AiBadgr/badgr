@@ -2,7 +2,7 @@
  * badgr down — receipt display and runtime formatting tests
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { downCommand } from '../src/commands/down.js';
+import { downCommand, waitForTeardown } from '../src/commands/down.js';
 
 vi.mock('../src/api.js', () => ({
   callApi:                  vi.fn(),
@@ -223,5 +223,26 @@ describe('badgr down <job id>', () => {
     await downCommand(config, ['job_x'], chalk);
     expect(process.exitCode).toBe(1);
     err.mockRestore();
+  });
+});
+
+describe('a stop still finishing on the server', () => {
+  const pending = { deployment_id: 'dep-1', status: 'completing', teardown_ok: null };
+  const sleep = async () => {};
+
+  it('is read again until the provider confirms', async () => {
+    const answers = [pending, { ...pending, status: 'terminated', teardown_ok: 'ok' }];
+    const read = vi.fn(async () => answers.shift());
+    const result = await waitForTeardown(config, 'dep-1', pending, { read, sleep });
+    expect(result.teardown_ok).toBe('ok');
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('stays unconfirmed when it never confirms or cannot be read, and a failed teardown is not polled', async () => {
+    const read = vi.fn(async () => { throw new Error('offline'); });
+    expect((await waitForTeardown(config, 'dep-1', pending, { read, sleep, attempts: 3 })).teardown_ok).toBeNull();
+    expect(read).toHaveBeenCalledTimes(3);
+    await waitForTeardown(config, 'dep-1', { ...pending, teardown_ok: 'failed' }, { read, sleep });
+    expect(read).toHaveBeenCalledTimes(3);
   });
 });

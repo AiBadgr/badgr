@@ -1,6 +1,7 @@
 import { ensureLoggedInReady, withReauthRetry } from '../onboarding.js';
 import { findDeployment, removeDeployment, addReceipt, generateReceiptId } from '../store.js';
 import { callApi, terminateDeployment, listDeployments } from '../api.js';
+import { notebookStopLines } from './notebook.js';
 
 function formatRuntime(minutes) {
   if (minutes < 60) return `${minutes}m`;
@@ -9,6 +10,20 @@ function formatRuntime(minutes) {
   const mins = minutes % 60;
   if (days > 0) return `${days}d ${hours}h ${mins}m`;
   return `${hours}h ${mins}m`;
+}
+
+// A stop that is still finishing on the server (a slow teardown, or a retried request that lost the race to the first one)
+// answers before the provider has confirmed. Read it again for a while; only 'ok' is ever reported as stopped.
+export async function waitForTeardown(config, deploymentId, dep, {
+  read = (cfg, id) => callApi(`/deployments/${id}`, { method: 'GET', apiKey: cfg.apiKey, baseUrl: cfg.baseUrl, timeoutMs: 20_000 }),
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)), attempts = 20,
+} = {}) {
+  let current = dep;
+  for (let i = 0; i < attempts && current.teardown_ok !== 'ok' && current.teardown_ok !== 'failed'; i++) {
+    await sleep(3000);
+    try { current = await read(config, deploymentId); } catch { /* try again */ }
+  }
+  return current;
 }
 
 export async function downCommand(config, args, chalk) {
@@ -98,6 +113,7 @@ export async function downCommand(config, args, chalk) {
     const refreshed = await withReauthRetry(config, chalk, cfg => terminateDeployment(cfg, deploymentId));
     config = refreshed.config;
     dep = refreshed.result;
+    dep = await waitForTeardown(config, deploymentId, dep);
   } catch (err) {
     process.stdout.write('\n');
     console.error(chalk.red(`\n  ✗ Could not stop deployment: ${err.message}\n`));
@@ -147,6 +163,7 @@ export async function downCommand(config, args, chalk) {
     console.log(chalk.yellow(`  Resource may still be billing — check \`badgr status\` and retry \`badgr down ${deploymentId}\`\n`));
     process.exitCode = 1;
   }
+  for (const line of notebookStopLines(localDep, teardownConfirmed)) console.log(teardownConfirmed ? chalk.green(line) : chalk.yellow(line));
   console.log(`  ${chalk.bold('Runtime:')}    ${formatRuntime(runtimeMin)}`);
   if (finalCost > 0) console.log(`  ${chalk.bold('Final cost:')} $${finalCost.toFixed(4)}`);
   console.log(`  ${chalk.bold('Receipt:')}    ${chalk.dim(rcptId)}\n`);

@@ -32,7 +32,7 @@ export class Workspace {
 
   root() {
     const dir = this.folder() || this.defaultDir;
-    try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); return fs.realpathSync(dir); } catch { throw new WorkspaceError('folder_unavailable', 'The chosen folder cannot be opened. Choose another folder in Skills, Advanced settings.'); }
+    try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); return fs.realpathSync(dir); } catch { throw new WorkspaceError('folder_unavailable', 'The chosen folder cannot be opened. Choose another folder in Tools, Advanced settings.'); }
   }
 
   /** The real absolute path of `rel` inside the folder, or a WorkspaceError. `allowMissing` lets a new file be named. */

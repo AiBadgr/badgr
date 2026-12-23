@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { detectMachine } from './machine.js';
 import { OllamaClient, OllamaError, isValidModelName, resolveOllamaBase } from './ollama.js';
 import { RequestLog } from './requestLog.js';
+import { RelayAgent } from './relay.js';
+import { shareSvg } from './shareImage.js';
 import { ClientStore, SettingsStore, GrantStore, BackupKeyStore, HostedStore, LOOPBACK_HOSTS, defaultConfigDir } from './config.js';
 import { HostedClient, hostedCapability } from './hosted.js';
 import { CapabilityRegistry, KNOWN_PERMISSIONS } from './capabilities.js';
@@ -33,12 +35,14 @@ import { GIB } from './units.js';
 import { LlamaCppRuntime } from './llamacpp.js';
 import { findLlamaServer, installLlamaServer, detectAcceleration } from './llamaBinary.js';
 import { runtimeStatus } from './runtimeStatus.js';
-import { recommendModels } from './recommend.js';
+import { recommendModels, CODING_CANDIDATE_REPOS } from './recommend.js';
+import { runTaskCheck, ProfileStore, compareSetups, hardwareChanged, CheckError, TASKS } from './taskCheck.js';
 import { createSetup } from './setup.js';
 import { byoEligibility, connectNode, disconnectNode } from './byo.js';
 import { LOCAL_SKILLS } from './builtin/local/skills.js';
 import { Workspace } from './builtin/local/workspace.js';
 import { createSandbox } from './builtin/local/sandbox.js';
+import { createPyodideRuntime } from './builtin/local/pyodideRuntime.js';
 import { createProc } from './builtin/local/proc.js';
 import { localServices, usageReport } from './builtin/local/services.js';
 import { fitPlaygroundHistory, historyLimitsFor } from './playgroundHistory.js';
@@ -53,7 +57,7 @@ const FEATURE_GATES = [
   [/^\/api\/(model-variants|model-recommendations)$/, 'hfDiscovery'],
   [/^\/api\/requests$/, 'requestMonitoring'],
   [/^\/api\/clients(\/|$)/, 'aiApi'],
-  [/^\/api\/(models\/|setup(\/auto)?$|runtime\/)/, 'localInference'],
+  [/^\/api\/(models\/|setup(\/auto)?$|runtime\/|local-test$)/, 'localInference'],
 ];
 const MAX_BODY = 20 * 1024 * 1024;
 // Origins of the Badgr dashboard that may READ /api/summary from the user's own browser. Nothing else is cross-origin.
@@ -131,11 +135,14 @@ export function createLocalServer({
   // compatibility adapter (pass an OllamaClient, or run `badgr-local --runtime ollama`).
   ollama = new LlamaCppRuntime({ dir: configDir, binary: () => findLlamaServer({ dir: configDir }) }),
   recommendCandidates = undefined,   // tests only: the repositories offered by /api/model-recommendations
+  relayFetch = undefined,            // tests only: the fetch the remote-chat relay uses to reach Badgr
   installRuntime = ollama.runtime === 'llama.cpp' ? () => installLlamaServer({ dir: configDir }) : null,
   detect = (o) => detectMachine({ diskPath: configDir, acceleration: () => detectAcceleration(ollama.binary?.()), ...o }),   // includes free disk space, so a download is never started that cannot fit
   autoStart = false,   // the one-command launch: restore or choose, install, download and start a model without any step from the user
   registryFetch = globalThis.fetch,
   hostedFetch = globalThis.fetch,
+  runtimeFetch = globalThis.fetch,   // the fetch that downloads the portable Python runtime (after approval)
+  codeSandbox = undefined,           // tests only: a stand-in for the code sandbox
   playgroundDeadlineMs = 300000,
   builtinSearchUrl = process.env.BADGR_LOCAL_BUILTIN_SEARCH_URL ?? DEFAULT_BUILTIN_SEARCH_URL,   // the zero-install search tier; '' turns it off
   searchHealthOnStart = true,
@@ -175,7 +182,7 @@ export function createLocalServer({
     whisperModel: () => process.env.BADGR_WHISPER_MODEL || firstFile(path.join(configDir, 'models', 'whisper'), /\.bin$/i),
     piperVoice: () => process.env.BADGR_PIPER_VOICE || firstFile(path.join(configDir, 'models', 'piper'), /\.onnx$/i),
   });
-  const sandbox = createSandbox();
+  const sandbox = codeSandbox ?? createSandbox({ runtime: createPyodideRuntime({ dir: configDir, fetchImpl: runtimeFetch }) });
   for (const skill of LOCAL_SKILLS) registry.register(skill);
   const visionDescribe = async ({ bytes, mime, prompt }) => {
     let model = settings.get().lastWorkingModel;
@@ -318,6 +325,10 @@ export function createLocalServer({
   });
   /** Zero-configuration start: a first launch may download a model; every later launch only restores one that is already on disk. */
   const autoSetup = ({ download } = {}) => { const last = settings.get().lastWorkingModel; return setup.auto({ download: download ?? last === '', last: last || null }); };
+  const profiles = new ProfileStore(configDir);
+  // Remote chat relay (off by default; connects only outbound to Badgr when the owner turns it on). See relay.js.
+  const relay = new RelayAgent({ configDir, clients, getPort: () => (server.listening ? server.address().port : settings.get().port), backupModel: BACKUP_MODEL, ...(relayFetch ? { fetchImpl: relayFetch } : {}) });
+  let checkRunning = false;
   const engineName = () => (ollama.runtime === 'llama.cpp' ? 'llama.cpp' : 'Ollama');
 
   async function modelsResponse(res) {
@@ -649,7 +660,7 @@ export function createLocalServer({
     if (gate && !featureOn(gate[1])) return sendJson(res, 403, { error: 'This feature is turned off in Badgr Local.', code: 'feature_disabled', feature: gate[1] });
 
     if (method === 'GET' && (p === '/' || p === '/index.html')) {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'" });
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'" });
       return res.end(uiHtml);
     }
     if (method === 'GET' && p === '/markdown.js') {   // renders the Playground's answers; same origin, so the page's script policy allows it
@@ -778,8 +789,89 @@ export function createLocalServer({
       try { await installRuntime(); return sendJson(res, 200, { ok: true }); } catch (e) { return sendJson(res, 502, { error: `The runtime could not be installed: ${e.message}` }); }
     }
     if (method === 'GET' && p === '/api/model-recommendations') {
+      const task = url.searchParams.get('task');
+      if (task !== null && !TASKS.includes(task)) return sendJson(res, 400, { error: 'task must be chat or coding.' });
       const installedNow = await ollama.installedModels().catch(() => []);
-      return sendJson(res, 200, await recommendModels({ machine: await detect(), installed: installedNow, fetchImpl: registryFetch, ...(recommendCandidates ? { candidates: recommendCandidates } : {}) }));
+      const candidates = recommendCandidates ?? (task === 'coding' ? CODING_CANDIDATE_REPOS : undefined);
+      return sendJson(res, 200, { ...(await recommendModels({ machine: await detect(), installed: installedNow, fetchImpl: registryFetch, preferInstalled: task !== null, ...(candidates ? { candidates } : {}) })), task });
+    }
+    // Use this computer from the owner's other devices (see relay.js). Management API only: loopback + x-badgr-local.
+    if (p === '/api/relay' && method === 'GET') return sendJson(res, 200, relay.info());
+    if (p === '/api/relay' && method === 'POST') {
+      const body = await readJson(req);
+      try { return sendJson(res, 200, body.enabled === false ? relay.disable() : await relay.enable({ token: body.token, baseUrl: body.baseUrl })); } catch (e) { return sendJson(res, 400, { error: e.message }); }
+    }
+    // The task check and the saved working setup (see taskCheck.js). One check at a time; only a passing check is saved.
+    if (method === 'GET' && p === '/api/local-test') {
+      const taskQ = url.searchParams.get('task');
+      const task = TASKS.includes(taskQ) ? taskQ : settings.get().task;
+      const { profiles: all, error } = profiles.readAll();
+      const profile = all[task] ?? null;
+      const machine = profile ? await detect().catch(() => null) : null;
+      const loaded = await ollama.loadedModels().catch(() => []);
+      const summary = Object.fromEntries(Object.entries(all).map(([t, q]) => [t, { model: q.model, quantization: q.quantization, passed: q.results.passed, total: q.results.total, testedAt: q.testedAt }]));
+      return sendJson(res, 200, { task, profile: profile && { ...profile, hardwareChanged: hardwareChanged(profile, machine) }, profiles: summary, profileError: error, runningModel: loaded[0]?.name ?? null, codingCheckAvailable: await sandbox.available('python') });
+    }
+    // One other setup worth trying for this task: it fits this computer and is not the saved or running model. Offers only; nothing downloads here.
+    if (method === 'GET' && p === '/api/local-test/alternative') {
+      const task = url.searchParams.get('task');
+      if (!TASKS.includes(task)) return sendJson(res, 400, { error: 'Choose Chat or Coding.' });
+      const saved = profiles.read(task).profile;
+      const loaded = await ollama.loadedModels().catch(() => []);
+      const skip = new Set([saved?.model, loaded[0]?.name].filter(Boolean));
+      const candidates = recommendCandidates ?? (task === 'coding' ? CODING_CANDIDATE_REPOS : undefined);
+      const recs = await recommendModels({ machine: await detect(), installed: await ollama.installedModels().catch(() => []), fetchImpl: registryFetch, ...(candidates ? { candidates } : {}) });
+      const pick = recs.models.find((m) => m.fit === 'fits' && !skip.has(m.name));
+      if (!pick) return sendJson(res, 200, { task, alternative: null, reason: recs.offline ? 'The model list could not be reached. Try again when this computer is online.' : 'No other model that fits this computer comfortably was found for this task.' });
+      return sendJson(res, 200, { task, alternative: { name: pick.name, title: pick.title, quantization: pick.quantization, sizeBytes: pick.sizeBytes, installed: pick.installed, fit: pick.fit }, previous: saved && { model: saved.model, quantization: saved.quantization } });
+    }
+    // The shareable result image for one task's saved setup. Drawn here from the saved profile; nothing is uploaded.
+    if (method === 'GET' && p === '/api/local-test/share') {
+      const task = url.searchParams.get('task');
+      if (!TASKS.includes(task)) return sendJson(res, 400, { error: 'Choose Chat or Coding.' });
+      const { profile } = profiles.read(task);
+      if (!profile) return sendJson(res, 404, { error: 'No saved setup for this task yet. Run the check first.' });
+      res.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(shareSvg(profile));
+    }
+    if (method === 'POST' && p === '/api/local-test') {
+      const body = await readJson(req);
+      if (!TASKS.includes(body.task)) return sendJson(res, 400, { error: 'Choose Chat or Coding.' });
+      if (checkRunning) return sendJson(res, 409, { error: 'A check is already running. Wait for it to finish.', code: 'busy' });
+      checkRunning = true;   // claimed before any await, so two requests arriving together cannot both start
+      try {
+        const loaded = await ollama.loadedModels().catch(() => []);
+        const model = loaded[0]?.name;
+        if (!model) return sendJson(res, 409, { error: 'No model is running. Start a model on the Models page, then run the check.', code: 'no_model' });
+        if (body.task === 'coding') {   // the portable Python runtime downloads only after the person approved it
+          const a = await sandbox.available('python');
+          if (a.needsDownload) {
+            if (body.approved !== true) return sendJson(res, 409, { error: 'Approve the one-time download of the Python runtime first.', code: 'needs_runtime', needsApproval: true, sizeBytes: a.sizeBytes });
+            try { await sandbox.installPortable(); } catch (e) { return sendJson(res, 502, { error: e.message, code: e.code ?? 'runtime_download_failed' }); }
+          }
+        }
+        const { machine, ...result } = await runTaskCheck({ task: body.task, model, ollama, detect, sandbox, now });
+        let profile = null; let saved = false; let saveError = null; let comparison = null;
+        const previous = body.compare === true ? profiles.read(body.task).profile : null;
+        const fair = previous && previous.checkVersion === result.checkVersion && previous.model !== model;   // only the same check version is compared; the same model is just a re-run
+        if (fair) {
+          const side = (m, passed, total, tps) => ({ model: m, passed, total, decodeTokensPerSecond: tps ?? null });
+          const winner = result.status === 'passed' ? compareSetups({ passed: previous.results.passed, tokensPerSecond: previous.measured?.decodeTokensPerSecond }, { passed: result.passed, tokensPerSecond: result.measured?.decodeTokensPerSecond }) : 'previous';
+          comparison = { winner: winner === 'new' ? 'new' : 'previous', tie: winner === 'tie', previous: side(previous.model, previous.results.passed, previous.results.total, previous.measured?.decodeTokensPerSecond), current: side(model, result.passed ?? 0, result.total ?? 3, result.measured?.decodeTokensPerSecond) };
+        }
+        if (result.status === 'passed' && (!comparison || comparison.winner === 'new')) {
+          try {
+            const quantization = (await ollama.installedModels().catch(() => [])).find((m) => m.name === model)?.quantization ?? null;
+            profile = profiles.save({ result: { ...result, machine }, runtime: engineName(), quantization });
+            saved = true; remember(model);
+          } catch (e) { saveError = `The result could not be saved: ${e.message}`; }
+        }
+        try { settings.update({ task: body.task }); } catch { /* the choice is only a convenience */ }
+        return sendJson(res, 200, { result, saved, saveError, comparison, profile: profile && { ...profile, hardwareChanged: false } });
+      } catch (e) {
+        if (e instanceof CheckError) return sendJson(res, e.code === 'timeout' ? 504 : 502, { error: e.message, code: e.code });
+        throw e;
+      } finally { checkRunning = false; }
     }
     // One click first run: install the runtime if missing, download the chosen model, start it. Progress is in /api/overview.
     if (method === 'POST' && p === '/api/setup') {
@@ -836,8 +928,8 @@ export function createLocalServer({
       const prompt = String(body.prompt ?? '').trim().slice(0, 2000);
       if (!prompt) return sendJson(res, 400, { error: 'Enter a task to try.' });
       await extensionsLoaded;
-      if (runner.enabledCaps().length === 0) return sendJson(res, 409, { error: 'Turn on at least one skill first.' });
-      const tracked = log.begin({ client: 'Badgr Local skills test', model: body.model });
+      if (runner.enabledCaps().length === 0) return sendJson(res, 409, { error: 'Turn on at least one tool first.' });
+      const tracked = log.begin({ client: 'Badgr Local tools test', model: body.model });
       const r = await runner.run({ body: { model: body.model, messages: [{ role: 'user', content: prompt }] }, optOut: true, useCapabilities: true });
       tracked.finish({ ok: r.status < 400, httpStatus: r.status, inputTokens: r.tokens?.input ?? null, outputTokens: r.tokens?.output ?? null, errorCategory: r.errorCategory, route: r.route, toolCalls: r.toolCalls, costUsd: r.costUsd });
       if (r.status >= 400) return sendJson(res, r.status, { error: r.json?.error?.message ?? 'The test failed.', code: r.json?.error?.code ?? r.errorCategory ?? null });
@@ -967,6 +1059,7 @@ export function createLocalServer({
     server,
     settings,
     clients,
+    relay,
     registry,
     ledger,
     log,
@@ -976,11 +1069,11 @@ export function createLocalServer({
       const host = settings.get().remoteAccess ? '0.0.0.0' : '127.0.0.1';
       return new Promise((resolve, reject) => {
         server.once('error', reject);
-        server.listen(port, host, () => { resolve({ host, port: server.address().port }); if (searchHealthOnStart) searchHealth.check().catch(() => {}); startSearxng(); if (autoStart && ollama.runtime === 'llama.cpp') autoSetup(); });
+        server.listen(port, host, () => { resolve({ host, port: server.address().port }); relay.resume(); if (searchHealthOnStart) searchHealth.check().catch(() => {}); startSearxng(); if (autoStart && ollama.runtime === 'llama.cpp') autoSetup(); });
       });
     },
     /** Starts (or joins) the zero-configuration setup. Tests and the dashboard use the same call. */
     autoSetup,
-    close: async () => { await new Promise((resolve) => server.close(() => resolve())); await searxng?.stop(); await ollama.stop?.(); },   // stops only the llama-server this gateway started; an Ollama or other service is never touched
+    close: async () => { relay.stop(true); await new Promise((resolve) => server.close(() => resolve())); await searxng?.stop(); await ollama.stop?.(); },   // stops only the llama-server this gateway started; an Ollama or other service is never touched
   };
 }

@@ -32,7 +32,7 @@ describe('routing: which launches are model launches', () => {
 describe('finding the bundled badgr-local', () => {
   it('uses the bundled copy first, then this repository, else nothing', () => {
     expect(findBadgrLocal({ resolve: () => '/node_modules/badgr-local/src/launch.js' }, none)).toBe('/node_modules/badgr-local/src/launch.js');
-    expect(findBadgrLocal({ resolve: () => { throw new Error('nope'); } }, () => true)).toMatch(/packages\/badgr-local\/src\/launch\.js$/);
+    expect(findBadgrLocal({ resolve: () => { throw new Error('nope'); } }, () => true)).toMatch(/packages[\\/]badgr-local[\\/]src[\\/]launch\.js$/);
     expect(findBadgrLocal({ resolve: () => { throw new Error('nope'); } }, none)).toBeNull();
   });
 });

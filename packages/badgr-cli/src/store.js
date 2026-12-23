@@ -52,7 +52,9 @@ export function withStoreLock(storeFile, fn) {
       mkdirSync(lockDir);
       break;
     } catch (err) {
-      if (err.code !== 'EEXIST') throw err;
+      // Windows reports EPERM or EACCES, not EEXIST, while another process is deleting the lock folder, so those mean "busy, try again" there.
+      const busy = err.code === 'EEXIST' || (process.platform === 'win32' && (err.code === 'EPERM' || err.code === 'EACCES'));
+      if (!busy) throw err;
       try {
         if (Date.now() - statSync(lockDir).mtimeMs > LOCK_STALE_MS) { rmSync(lockDir, { recursive: true, force: true }); continue; }
       } catch { continue; }

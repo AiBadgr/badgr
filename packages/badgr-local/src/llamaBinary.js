@@ -84,6 +84,23 @@ export async function installLlamaServer({ dir, platform = process.platform, arc
   } finally { fs.rmSync(work, { recursive: true, force: true }); }
 }
 
+/**
+ * Whether THIS llama.cpp build can load a model architecture, read from the names its own library holds, so a newer build
+ * needs no list here. Returns (architecture) => boolean, or => null when the library cannot be found or read.
+ */
+export function runtimeSupports(bin, { platform = process.platform } = {}) {
+  let library = null;
+  try {
+    const dir = path.dirname(fs.realpathSync(bin));
+    const name = platform === 'win32' ? /^llama\.dll$/i : platform === 'darwin' ? /^libllama(\.[\d.]+)?\.dylib$/ : /^libllama\.so(\.[\d.]+)?$/;
+    for (const d of [dir, path.join(dir, '..', 'lib')]) {
+      const file = fs.existsSync(d) ? fs.readdirSync(d).find((f) => name.test(f)) : null;
+      if (file) { library = fs.readFileSync(path.join(d, file)); break; }
+    }
+  } catch { /* unknown: nothing is filtered, and a model that cannot load is reported by the run */ }
+  return (architecture) => (library ? library.includes(`${architecture}\0`) : null);
+}
+
 const accelerationCache = new Map();   // binary path -> 'gpu' | 'cpu'
 
 /** Parses `llama-server --list-devices`: any listed device (CUDA, Metal, Vulkan...) other than the CPU means layers can be offloaded. */

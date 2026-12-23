@@ -7,6 +7,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { loadIsolated, permissionFlag, extensionIsolation } from '../src/extensionHost.js';
 import { CapabilityRegistry } from '../src/capabilities.js';
 
@@ -32,9 +33,12 @@ export default {
   },
 };`;
 
-describe.skipIf(!permissionFlag())('extension isolation', () => {
+// These load real extensions, which the product only does where it can cut them off from the network (Linux). Where it
+// cannot, it refuses them (checked at the end of this file), so there is nothing to run here.
+const iso = await extensionIsolation();
+describe.skipIf(!permissionFlag() || !iso.ok)('extension isolation', () => {
   it('runs the sample extension and returns its result', async () => {
-    const cap = await loadIsolated(new URL('../examples/word-count.mjs', import.meta.url).pathname);
+    const cap = await loadIsolated(fileURLToPath(new URL('../examples/word-count.mjs', import.meta.url)));
     expect(cap.id).toBe('word_count');
     expect(await cap.execute({ text: 'a b c d' }, { config: {} })).toEqual({ ok: true, result: { words: 4 } });
   });
@@ -89,10 +93,10 @@ describe.skipIf(!permissionFlag())('extension isolation', () => {
 
 // Network isolation is enforced by the operating system, so these run only where it can be (Linux with user namespaces).
 // Elsewhere the product refuses extensions, which the last describe block checks with an injected "unavailable" answer.
-const iso = await extensionIsolation();
 
 const netSource = (targets) => `
 import net from 'node:net';
+import { fileURLToPath } from 'node:url';
 const attempt = (opts) => new Promise((resolve) => {
   const c = net.connect(opts);
   const t = setTimeout(() => { c.destroy(); resolve('TIMEOUT'); }, 2500);
@@ -106,6 +110,7 @@ describe.skipIf(!permissionFlag() || !iso.ok)('extension network isolation (real
   let tcp; let uds; let lan; let targets; let sock;
   const lanAddr = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address;
   const beforeAllDone = (async () => {
+    if (!permissionFlag() || !iso.ok) return; // the block is skipped, so do not open sockets while collecting it (a Unix socket cannot be created on Windows)
     sock = path.join(dir, 'agent.sock');
     tcp = net.createServer((c) => c.destroy());
     uds = net.createServer((c) => c.destroy());
@@ -161,7 +166,7 @@ describe('extensions are refused where isolation is unavailable', () => {
   const unavailable = async () => ({ ok: false, reason: 'test: no network sandbox here.' });
 
   it('loadIsolated refuses and starts nothing', async () => {
-    await expect(loadIsolated(new URL('../examples/word-count.mjs', import.meta.url).pathname, { isolation: unavailable })).rejects.toMatchObject({ code: 'isolation_unavailable' });
+    await expect(loadIsolated(fileURLToPath(new URL('../examples/word-count.mjs', import.meta.url)), { isolation: unavailable })).rejects.toMatchObject({ code: 'isolation_unavailable' });
   });
 
   it('the registry records the refusal and keeps built-in capabilities', async () => {

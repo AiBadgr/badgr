@@ -17,7 +17,7 @@ export const GPU_RATE_CEILING_USD_PER_HR = {
 // Used when the GPU tier isn't known yet (AUTO, or not resolved until the
 // server ranks candidates) — a mid-tier assumption, not a guess at the
 // cheapest or priciest option.
-const DEFAULT_GPU_RATE_CEILING_USD_PER_HR = 2.5;
+export const DEFAULT_GPU_RATE_CEILING_USD_PER_HR = 2.5;
 
 // Mirrors `badgr launch`'s existing $2 default for CPU-only workloads.
 export const CPU_DEFAULT_MAX_COST_USD = 2.0;

@@ -16,8 +16,10 @@ import { createLocalServer } from '../src/server.js';
 import { LlamaCppRuntime } from '../src/llamacpp.js';
 import { findLlamaServer, installLlamaServer, managedBinaryPath } from '../src/llamaBinary.js';
 import { launchModel, hfReference } from '../src/launch.js';
+import { fileURLToPath } from 'node:url';
+import { NO_SHEBANG_EXEC, spawnFake } from './helpers/platform.js';
 
-const FAKE_BIN = new URL('./helpers/fake-llama-server.mjs', import.meta.url).pathname;
+const FAKE_BIN = fileURLToPath(new URL('./helpers/fake-llama-server.mjs', import.meta.url));
 const machine = { hostname: 'box', platform: 'darwin', release: '24', arch: 'arm64', cpu: { model: 'cpu', cores: 8 }, memory: { totalBytes: 32e9, freeBytes: 20e9, availableBytes: 20e9 }, gpus: [], accelerator: 'apple-silicon' };
 const GGUF = Buffer.alloc(300000, 7);
 const sha = crypto.createHash('sha256').update(GGUF).digest('hex');
@@ -56,7 +58,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'badgr-local-llama-'));
   fs.writeFileSync(path.join(dir, 'capabilities.json'), NO_LOCAL_SKILLS);
   hfLog = []; interruptAfter = null; etag = sha;
-  rt = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, fetchImpl: fakeHub(), startTimeoutMs: 8000 });
+  rt = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, spawnImpl: spawnFake, fetchImpl: fakeHub(), startTimeoutMs: 8000 });
 });
 afterEach(async () => { await rt.stop(); await app?.close(); app = null; });
 
@@ -230,7 +232,7 @@ describe('the existing gateway on llama.cpp', () => {
 });
 
 describe('runtime binary', () => {
-  it('reuses an installed llama-server: explicit path, then the one Badgr installed, then PATH', () => {
+  it.skipIf(NO_SHEBANG_EXEC)('reuses an installed llama-server: explicit path, then the one Badgr installed, then PATH', () => {
     expect(findLlamaServer({ dir, env: { BADGR_LLAMA_SERVER: FAKE_BIN, PATH: '' } })).toBe(FAKE_BIN);
     fs.mkdirSync(path.join(dir, 'runtime'), { recursive: true });
     fs.writeFileSync(managedBinaryPath(dir), '#!/bin/sh');
@@ -243,7 +245,7 @@ describe('runtime binary', () => {
     expect(r).toMatchObject({ ok: false, code: 'no_verified_build' });
     expect(r.message).toMatch(/brew install llama\.cpp/);
   });
-  it('installs a pinned build only when its SHA-256 matches', async () => {
+  it.skipIf(NO_SHEBANG_EXEC)('installs a pinned build only when its SHA-256 matches', async () => {
     const src = fs.mkdtempSync(path.join(os.tmpdir(), 'badgr-local-pkg-'));
     fs.mkdirSync(path.join(src, 'llama-bX'));
     fs.writeFileSync(path.join(src, 'llama-bX', 'llama-server'), '#!/bin/sh\n');

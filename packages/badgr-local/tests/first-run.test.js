@@ -12,8 +12,9 @@ import { spawn } from 'node:child_process';
 import { createLocalServer } from '../src/server.js';
 import { OllamaClient } from '../src/ollama.js';
 import { announceReady, ensureApiKey } from '../src/firstRun.js';
+import { fileURLToPath } from 'node:url';
 
-const BIN = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'bin', 'badgr-local.js');
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'badgr-local.js');
 const machine = { hostname: 'box', platform: 'linux', release: '6', arch: 'x64', cpu: { model: 'cpu', cores: 4 }, memory: { totalBytes: 16e9, freeBytes: 4e9 }, gpus: [], accelerator: 'none' };
 const PAGE = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2F">A</a>';
 const listen = (handler) => new Promise((resolve) => {
@@ -51,7 +52,7 @@ describe('announceReady', () => {
     const key = fs.readFileSync(path.join(dir, 'local-api-key'), 'utf8');
     expect(key).toMatch(/^anmg_|^[A-Za-z0-9_-]{20,}/);
     expect(text).toContain(`API key: ${key}`);
-    expect(fs.statSync(path.join(dir, 'local-api-key')).mode & 0o077).toBe(0);
+    if (process.platform !== 'win32') expect(fs.statSync(path.join(dir, 'local-api-key')).mode & 0o077).toBe(0); // Windows has no mode bits
     expect(text).toMatch(/Search is ready: using built-in search/);
     expect(text).toContain(`Search queries go to 127.0.0.1`);
     expect(text).toMatch(/Jarvoss hosted search is the backup if local search fails/);

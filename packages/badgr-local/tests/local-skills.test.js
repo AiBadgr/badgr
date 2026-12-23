@@ -24,6 +24,10 @@ function listen(handler) {
 }
 const mgmt = (p, { method = 'GET', body } = {}) => fetch(base + p, { method, headers: { 'x-badgr-local': '1', 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
 const call = async (id, args = {}) => { const r = await fetch(`${base}/v1/capabilities/${id}/invoke`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ arguments: args }) }); return { status: r.status, ...(await r.json()) }; };
+// Windows can neither run a shebang script nor create symlinks without elevated rights, so the tests that need those are skipped there.
+const NO_SHEBANG_OR_SYMLINK = process.platform === 'win32';
+// Windows needs elevated rights for file symlinks (directory junctions work), so a link that cannot be made is left out of the check instead of skipping it.
+const link = (target, at, dir = false) => { try { fs.symlinkSync(target, at, dir && process.platform === 'win32' ? 'junction' : undefined); return true; } catch (e) { if (e.code === 'EPERM') return false; throw e; } };
 const script = (name, body) => { fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 }); };
 
 async function start({ programs = true } = {}) {
@@ -59,7 +63,7 @@ beforeEach(async () => {
 afterEach(async () => { await app.close(); await new Promise((r) => ollama.server.close(r)); });
 
 describe('R17 out of the box', () => {
-  it('a brand-new install has every local skill on, by name', async () => {
+  it('a brand-new install has every local tool on, by name', async () => {
     const caps = (await (await mgmt('/api/capabilities')).json()).capabilities;
     for (const s of LOCAL_SKILLS) expect(caps.find((c) => c.id === s.id), s.id).toMatchObject({ enabled: true, title: s.title, source: 'builtin' });
     expect(LOCAL_SKILLS.map((s) => s.title)).toEqual(expect.arrayContaining(['Ask your files', 'Run code', 'Read PDFs and scans', 'Search your notes', 'Calculator and units', 'Speech to text', 'Text to speech', 'Understand images', 'Query a database', 'Usage and cost monitor']));
@@ -71,7 +75,7 @@ describe('R17 out of the box', () => {
     base = `http://127.0.0.1:${(await app.listen(0)).port}`;
     return (await (await mgmt('/api/capabilities')).json()).capabilities;
   }
-  it('an existing install gets the local skills on, except any it switched off itself, which stay off through restarts', async () => {
+  it('an existing install gets the local tools on, except any it switched off itself, which stay off through restarts', async () => {
     let caps = await restartOn({ 'capabilities.json': { web_search: { permissions: ['network:http'] }, calculator: { permissions: [], declined: true }, run_code: { permissions: [], declined: true } } });
     const on = (c) => caps.filter((x) => x.enabled).map((x) => x.id);
     expect(on(caps)).toContain('ask_files'); expect(on(caps)).toContain('usage_monitor'); expect(on(caps)).toContain('web_search');
@@ -80,7 +84,7 @@ describe('R17 out of the box', () => {
     expect(on(caps)).not.toContain('calculator'); expect(on(caps)).not.toContain('run_code'); expect(on(caps)).toContain('ask_files');
     expect(await call('calculator', { expression: '1+1' })).toMatchObject({ ok: false, error: { code: 'capability_disabled' } });
   });
-  it('a skill the user switches off in the app stays off after a restart, and one they switch on stays on', async () => {
+  it('a tool the user switches off in the app stays off after a restart, and one they switch on stays on', async () => {
     await mgmt('/api/capabilities/search_notes/disable', { method: 'POST' });
     let caps = await restartOn({});
     expect(caps.find((c) => c.id === 'search_notes').enabled).toBe(false);
@@ -123,10 +127,10 @@ describe('R6, R9 folder confinement and file read/write', () => {
   });
   it('refuses ..  absolute paths, links that leave the folder, hidden files and a folder given as a file', async () => {
     fs.writeFileSync(path.join(dir, 'secret.txt'), 'top secret');
-    fs.symlinkSync(dir, path.join(ws, 'link'));
-    fs.symlinkSync(path.join(dir, 'secret.txt'), path.join(ws, 'linked.txt'));
-    for (const p of ['../secret.txt', '/etc/passwd', 'link/secret.txt', 'linked.txt', 'a/../../secret.txt']) expect(await call('read_file', { path: p }), p).toMatchObject({ ok: false, error: { code: expect.stringMatching(/path_outside_folder|not_found/) } });
-    for (const p of ['../evil.txt', '/tmp/evil.txt', 'link/evil.txt', '.hidden', '.']) expect(await call('write_file', { path: p, content: 'x' }), p).toMatchObject({ ok: false });
+    const dirLink = link(dir, path.join(ws, 'link'), true);
+    const fileLink = link(path.join(dir, 'secret.txt'), path.join(ws, 'linked.txt'));
+    for (const p of ['../secret.txt', '/etc/passwd', ...(dirLink ? ['link/secret.txt'] : []), ...(fileLink ? ['linked.txt'] : []), 'a/../../secret.txt']) expect(await call('read_file', { path: p }), p).toMatchObject({ ok: false, error: { code: expect.stringMatching(/path_outside_folder|not_found/) } });
+    for (const p of ['../evil.txt', '/tmp/evil.txt', ...(dirLink ? ['link/evil.txt'] : []), '.hidden', '.']) expect(await call('write_file', { path: p, content: 'x' }), p).toMatchObject({ ok: false });
     expect(fs.existsSync(path.join(dir, 'evil.txt'))).toBe(false);
     expect(await call('list_files', { folder: '..' })).toMatchObject({ ok: false, error: { code: 'path_outside_folder' } });
     expect(await call('read_file', { path: '.' })).toMatchObject({ ok: false });
@@ -153,7 +157,7 @@ describe('R7, R11 questions and search over your own files', () => {
     expect(none.result.passages).toEqual([]);
     expect(none.result.note).toMatch(/Nothing/);
   });
-  it('reads PDFs through pdftotext, and sees edits to a file straight away', async () => {
+  it.skipIf(NO_SHEBANG_OR_SYMLINK)('reads PDFs through pdftotext, and sees edits to a file straight away', async () => {
     expect((await call('ask_files', { question: 'invoice total euros' })).result.passages[0].file).toBe('invoice.pdf');
     fs.writeFileSync(path.join(ws, 'notes', 'garden.md'), '# Garden\nThe zucchini harvest was enormous.\n');
     expect((await call('ask_files', { question: 'zucchini harvest' })).result.passages[0].file).toBe(path.join('notes', 'garden.md'));
@@ -166,7 +170,7 @@ describe('R7, R11 questions and search over your own files', () => {
   });
   it('never indexes hidden folders or links that leave the folder', async () => {
     fs.mkdirSync(path.join(ws, '.private')); fs.writeFileSync(path.join(ws, '.private', 'x.md'), 'hidden unicorn');
-    fs.writeFileSync(path.join(dir, 'outside.md'), 'outside unicorn'); fs.symlinkSync(dir, path.join(ws, 'out'));
+    fs.writeFileSync(path.join(dir, 'outside.md'), 'outside unicorn'); link(dir, path.join(ws, 'out'), true);
     expect((await call('search_notes', { query: 'unicorn' })).result.results).toEqual([]);
   });
 });
@@ -214,7 +218,7 @@ describe('R8 sandboxed code', () => {
 
 describe('R10 PDFs and scans', () => {
   beforeEach(() => { fs.writeFileSync(path.join(ws, 'doc.pdf'), '%PDF'); fs.writeFileSync(path.join(ws, 'scan.pdf'), '%PDF'); fs.writeFileSync(path.join(ws, 'photo.png'), 'png'); });
-  it('reads the text layer, and uses OCR for a scanned PDF and for an image', async () => {
+  it.skipIf(NO_SHEBANG_OR_SYMLINK)('reads the text layer, and uses OCR for a scanned PDF and for an image', async () => {
     expect((await call('read_document', { path: 'doc.pdf' })).result).toMatchObject({ via: 'text_layer', text: expect.stringContaining('Invoice total is 1234 euros') });
     expect((await call('read_document', { path: 'scan.pdf' })).result).toMatchObject({ via: 'ocr', text: expect.stringContaining('OCR TEXT') });
     expect((await call('read_document', { path: 'photo.png' })).result).toMatchObject({ via: 'ocr', text: expect.stringContaining('OCR TEXT') });
@@ -237,7 +241,7 @@ describe('R10 PDFs and scans', () => {
 });
 
 describe('R13 speech', () => {
-  it('transcribes a recording and speaks text into a file in the folder', async () => {
+  it.skipIf(NO_SHEBANG_OR_SYMLINK)('transcribes a recording and speaks text into a file in the folder', async () => {
     fs.writeFileSync(path.join(ws, 'memo.wav'), 'RIFF');
     expect((await call('speech_to_text', { path: 'memo.wav' })).result).toMatchObject({ text: 'hello from the recording' });
     const said = (await call('text_to_speech', { text: 'Good morning' })).result;

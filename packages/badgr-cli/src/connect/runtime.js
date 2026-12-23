@@ -204,7 +204,7 @@ export function measureSelf(ctx) {
   let cpu = 0;
   let procs = 0;
   for (const line of out.split('\n')) {
-    if (!line.includes(`${path.sep}badgrd `) && !line.trimEnd().endsWith(`${path.sep}badgrd`)) continue;
+    if (!line.includes(`/badgrd `) && !line.trimEnd().endsWith(`/badgrd`)) continue;
     const m = line.trim().match(/^(\d+)\s+([\d.]+)\s+/);
     if (!m) continue;
     rssKb += Number(m[1]);

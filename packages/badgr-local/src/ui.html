@@ -121,7 +121,7 @@
   <nav role="tablist" aria-label="Views">
     <button role="tab" id="tab-overview" aria-selected="true" data-view="overview">Overview</button>
     <button role="tab" id="tab-models" aria-selected="false" data-view="models">Models</button>
-    <button role="tab" id="tab-skills" aria-selected="false" data-view="skills">Skills</button>
+    <button role="tab" id="tab-skills" aria-selected="false" data-view="skills">Tools</button>
     <button role="tab" id="tab-chat" aria-selected="false" data-view="chat">Playground</button>
     <button role="tab" id="tab-settings" aria-selected="false" data-view="settings">Settings</button>
     <button role="tab" id="tab-compute" aria-selected="false" data-view="compute" hidden>Compute</button>
@@ -182,9 +182,9 @@
   }
   // The server offers skills automatically unless the model was measured as unreliable at choosing them, so say exactly that.
   function skillsStateFor(autoSkills, ts) {
-    if (!autoSkills) return { text: 'Skills: Off', title: 'Automatic skill selection is off. Turn it on in Skills.' };
-    if (ts && ts.level === 'not_recommended') return { text: 'Skills: Off for this model', title: ts.label + '. ' + ts.detail + ' Choose another model in Models to use skills automatically.' };
-    return { text: 'Skills: Automatic', title: ts && ts.level === 'unverified' ? ts.label + '. Skills are still offered automatically.' : 'Open Skills' };
+    if (!autoSkills) return { text: 'Tools: Off', title: 'Automatic tool selection is off. Turn it on in Tools.' };
+    if (ts && ts.level === 'not_recommended') return { text: 'Tools: Off for this model', title: ts.label + '. ' + ts.detail + ' Choose another model in Models to use tools automatically.' };
+    return { text: 'Tools: Automatic', title: ts && ts.level === 'unverified' ? ts.label + '. Tools are still offered automatically.' : 'Open Tools' };
   }
   function machineFacts(o) {
     var mem = o.machine && o.machine.memory, gpu = o.machine && o.machine.gpus && o.machine.gpus[0];
@@ -199,6 +199,8 @@
   // ---- local runtime: four separate facts (installed / downloaded / running / API ready), first-run setup, progress ----
   var STAGE_LABEL = { runtime_missing: 'Runtime not installed', no_model: 'No model yet', model_stopped: 'Model stopped', loading: 'Starting the model', ready: 'Ready', error: 'Needs attention' };
   var recs = null, recsBusy = false, installing = false, fast = null;
+  var altState = null;   // "Try another setup": null, or { stage: 'loading' | 'offer' | 'downloading' | 'checking' | 'done' | 'none', ... }
+  var setupInfo = null, setupInfoBusy = false, checkRun = null;   // the saved setup and task (GET /api/local-test) and the latest check run from this page
   function yesNo(ok, on, off) { return pill(ok ? on : off, ok ? 'ok' : 'neutral'); }
   function progressBox(dl) {
     var p = dl.totalBytes ? Math.min(100, Math.round(dl.doneBytes / dl.totalBytes * 100)) : null;
@@ -258,16 +260,16 @@
     var level = mm && mm.toolSupport && mm.toolSupport.level;
     var modelOff = level === 'not_recommended';
     var skillsOk = checkedOn.length > 0 && unready.length === 0 && !modelOff && unchecked.length === 0;
-    var skillsText = modelOff ? 'Skills are off for this model. Choose another model in Models to use them automatically.'
-      : checkedOn.length === 0 ? 'Skills are off'
-      : unready.length ? 'Some skills need setup: ' + unready.map(nm).join(', ') + '. The others are ready.'
-      : unchecked.length ? 'Core skills are ready. Not checked yet: ' + unchecked.map(function (c) { return NOT_CHECKED[c.id]; }).join('; ') + '.'
-      : level === 'unverified' ? 'Skills are ready. This model has not been verified with skills, so results may vary.' : '';
+    var skillsText = modelOff ? 'Tools are off for this model. Choose another model in Models to use them automatically.'
+      : checkedOn.length === 0 ? 'Tools are off'
+      : unready.length ? 'Some tools need setup: ' + unready.map(nm).join(', ') + '. The others are ready.'
+      : unchecked.length ? 'Core tools are ready. Not checked yet: ' + unchecked.map(function (c) { return NOT_CHECKED[c.id]; }).join('; ') + '.'
+      : level === 'unverified' ? 'Tools are ready. This model has not been verified with tools, so results may vary.' : '';
     function row(ok, done, doing) { return h('li', { style: 'padding:.15rem 0;color:' + (ok ? '#6ee7b7' : 'var(--dim)') }, ok ? '\u2713 ' + done : doing); }
     return h('section', { class: 'card', id: 'setup-ready' }, h('h2', null, 'Badgr'), h('p', { class: 'sub' }, 'Your local AI is ready'),
       h('ul', { id: 'ready-steps', style: 'list-style:none;padding:0;margin:.5rem 0' },
         row(true, 'Checked your computer'), row(true, 'Started your local model'),
-        row(searchOk, 'Search is ready', 'Setting up search\u2026'), row(skillsOk, skillsText || 'Skills are ready', skillsText || 'Setting up skills\u2026')),
+        row(searchOk, 'Search is ready', 'Setting up search\u2026'), row(skillsOk, skillsText || 'Tools are ready', skillsText || 'Setting up tools\u2026')),
       h('p', { class: 'sub', id: 'ready-privacy' }, 'Your AI runs locally. Web searches use an internet service. You can change this in Settings.'),
       h('button', { class: 'act', id: 'open-chat', onclick: function () { try { localStorage.removeItem('badgr-setup-pending'); } catch (e) {} refresh(); } }, view === 'overview' ? 'Continue' : 'Open Chat'));
   }
@@ -437,7 +439,7 @@
 
     nodes.push(h('section', { class: 'card' }, h('h2', null, 'Become a compute provider'),
       h('p', { class: 'sub' }, 'Connect compatible hardware and earn with Badgr.'),
-      h('a', { class: 'act', href: 'https://aibadgr.com/supply', target: '_blank', rel: 'noopener' }, 'Sign up')));
+      h('a', { class: 'act', href: 'https://aibadgr.com/earn', target: '_blank', rel: 'noopener' }, 'Sign up')));
     nodes.push(h('p', { class: 'muted' }, h('a', { href: 'https://aibadgr.com', target: '_blank', rel: 'noopener' }, 'Badgr Cloud'), ' · ', h('a', { href: 'https://aibadgr.com/docs/local', target: '_blank', rel: 'noopener' }, 'Documentation')));
     return nodes;
   }
@@ -561,6 +563,20 @@
       toggle('log', 'Record request metadata (never prompts or replies)', 'logRequests'),
       h('div', { class: 'row', style: 'margin:0.5rem 0' }, 'Keep the latest ', max, ' requests ', h('button', { class: 'act quiet', onclick: function () { api('/api/settings', { method: 'PUT', body: { maxLogEntries: Number(max.value) } }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Save')),
       toggle('remote', 'Allow other computers to use the Local API (keys still required)', 'remoteAccess', 'Off by default. Takes effect after a restart. The settings pages always stay on this computer.')));
+    // Use this computer from the owner's other devices. Off by default; connects only outward to Badgr while on.
+    if (d.relay) {
+      var rl = d.relay, rlKey = h('input', { type: 'password', id: 'relay-key', 'aria-label': 'Badgr account API key', placeholder: 'Your Badgr account API key', autocomplete: 'off', style: 'width:18rem' });
+      var rlSay = h('div', { id: 'relay-msg' });
+      var rlStatus = rl.status === 'connected' ? pill('Connected', 'ok') : rl.status === 'connecting' ? pill('Connecting', 'neutral') : rl.status === 'offline' ? pill('Offline', 'warn') : rl.status === 'error' ? pill('Not working', 'warn') : pill('Off', 'neutral');
+      nodes.push(h('section', { class: 'card', id: 'relay-card' }, h('h2', null, 'Use this computer from your other devices'),
+        h('p', { class: 'sub' }, 'Chat with the model on this computer from your phone or laptop through your Badgr account. This computer connects out to Badgr, so no router settings or VPN are needed. Only you can use it. Only chat and the model list are passed through: your settings, keys and tools on this computer stay out of reach, and nothing here uses a paid backup. Off by default.'),
+        h('div', { class: 'row', style: 'margin:0.5rem 0' }, rlStatus, rl.enabled ? h('button', { class: 'act quiet', id: 'relay-off', onclick: function () { api('/api/relay', { method: 'POST', body: { enabled: false } }).then(refresh).catch(function (e) { rlSay.replaceChildren(fail(e)); }); } }, 'Turn off') : null),
+        rl.error ? h('div', { class: 'banner' }, rl.error) : null,
+        rl.enabled ? null : h('div', { class: 'row' }, rlKey, h('button', { class: 'act', id: 'relay-on', onclick: function () { api('/api/relay', { method: 'POST', body: { enabled: true, token: rlKey.value } }).then(function () { rlKey.value = ''; refresh(); }).catch(function (e) { rlSay.replaceChildren(fail(e)); }); } }, 'Turn on')),
+        rlSay,
+        rl.enabled && rl.chatUrl ? h('div', null, h('p', { class: 'sub' }, 'On your other device, use this address with your Badgr account API key. The chat call is ', h('code', null, '/chat/completions'), ' and the model list is ', h('code', null, '/models'), '.'), h('pre', { id: 'relay-url' }, 'base_url = ' + rl.chatUrl + '\napi_key  = <your Badgr account API key>')) : null,
+        h('p', { class: 'muted' }, 'Your account API key is kept on this computer in a private file and is never shown again. The other device is refused if this computer is switched off or has no internet.')));
+    }
     var fb = s.fallback, bk = s.backup;
     function save(body) { return api('/api/settings', { method: 'PUT', body: body }).then(refresh).catch(function (e) { alert(e.message); }); }
     function field(label, value, type) { var i = h('input', { type: type || 'text', 'aria-label': label, value: value == null ? '' : value, style: 'width:14rem' }); return [h('label', null, label, ' '), i]; }
@@ -646,11 +662,11 @@
     var extensions = caps.capabilities.filter(function (c) { return c.source === 'extension'; });
     var hostedCaps = caps.capabilities.filter(function (c) { return c.source === 'hosted'; });
 
-    nodes.push(h('h2', { class: 'page-title' }, 'Skills'));
+    nodes.push(h('h2', { class: 'page-title' }, 'Tools'));
     nodes.push(h('section', { class: 'card' }, h('div', { class: 'row', style: 'justify-content:space-between' },
-      h('div', null, h('strong', null, 'Automatic skill selection'), h('div', { class: 'sub' }, 'Let Badgr decide which skills to use.')),
-      sw('auto-caps', s.automaticCapabilities, 'Automatic skill selection', function (cb) { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); save({ automaticCapabilities: cb.checked }); })),
-      s.automaticCapabilities ? null : h('p', { class: 'muted' }, 'Off. Chat answers on its own, and an app uses skills only when it sends the header x-badgr-capabilities: on.')));
+      h('div', null, h('strong', null, 'Automatic tool selection'), h('div', { class: 'sub' }, 'Let Badgr decide which tools to use.')),
+      sw('auto-caps', s.automaticCapabilities, 'Automatic tool selection', function (cb) { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); save({ automaticCapabilities: cb.checked }); })),
+      s.automaticCapabilities ? null : h('p', { class: 'muted' }, 'Off. Chat answers on its own, and an app uses tools only when it sends the header x-badgr-capabilities: on.')));
 
     // The main view: one row per kind of skill, one switch, and a status that is only Ready when the skill can really work.
     var PRIVACY = 'Web searches and page addresses can go to an online provider (Jarvoss) when search on this computer cannot answer. Your messages and files stay on this computer. You can turn this off under Advanced settings, Hosted tools.';
@@ -692,11 +708,11 @@
     function groupWhy(g, st) {
       var parts = [];
       if (st.state === 'unavailable') {
-        parts.push(h('p', null, 'Web search is unavailable right now. Chatting and your other skills still work.'));
+        parts.push(h('p', null, 'Web search is unavailable right now. Chatting and your other tools still work.'));
         parts.push(h('p', { class: 'muted' }, 'Details: ' + (d.search ? d.search.line.text : 'The search check could not be read.')));
         parts.push(h('div', { class: 'row' }, h('button', { class: 'act', onclick: function () { api('/api/search/check', { method: 'POST' }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Try again')));
       }
-      if (st.state === 'setup') st.on.forEach(function (c) { if (c.ready === false) parts.push(h('p', null, h('strong', null, skillName(c) + ': '), c.setupNote || 'This skill cannot run on this computer yet.')); });
+      if (st.state === 'setup') st.on.forEach(function (c) { if (c.ready === false) parts.push(h('p', null, h('strong', null, skillName(c) + ': '), c.setupNote || 'This tool cannot run on this computer yet.')); });
       if (g.id === 'speech' || g.id === 'files') st.on.forEach(function (c) { if (c.ready === false && st.state !== 'setup') parts.push(h('p', { class: 'muted' }, skillName(c) + ': ' + c.setupNote)); });
       if (g.web) {
         var al = d.hosted && d.hosted.allowance;
@@ -718,9 +734,9 @@
         h('div', { class: 'sub' }, g.about),
         whyOpen[g.id] ? h('div', { class: 'sub', id: 'why-' + g.id }, groupWhy(g, st)) : null);
     });
-    nodes.push(h('p', { class: 'muted' }, 'Badgr uses available skills automatically when needed.'));
+    nodes.push(h('p', { class: 'muted' }, 'Badgr uses available tools automatically when needed.'));
     nodes.push(h('section', { class: 'card', id: 'skill-groups' }, groupRows));
-    var builtinCard = h('div', { class: 'skill-row', id: 'builtin-skills' }, h('strong', null, 'Individual skills and permissions'), builtin.length ? builtin.map(skillRow) : h('p', { class: 'muted' }, 'No built-in skills are available.'));
+    var builtinCard = h('div', { class: 'skill-row', id: 'builtin-skills' }, h('strong', null, 'Individual tools and permissions'), builtin.length ? builtin.map(skillRow) : h('p', { class: 'muted' }, 'No built-in tools are available.'));
     var installedList = h('details', { class: 'card', id: 'installed-skills' }, h('summary', null, 'Installed extensions'), extensions.length ? extensions.map(skillRow) : h('p', { class: 'muted' }, 'No extensions installed.'));
     nodes.push(installedList);
 
@@ -733,14 +749,14 @@
       h('div', { class: 'skill-row' }, h('div', { class: 'row', style: 'justify-content:space-between' }, h('strong', null, 'Community extensions'), sw('ext', s.extensionsEnabled, 'Community extensions', function (cb) {
           api('/api/settings', { method: 'PUT', body: { extensionsEnabled: cb.checked } }).then(function (r) { if (r.restartRequired) alert('Restart Badgr Local for this change to take effect.'); refresh(); }).catch(function (e) { cb.checked = !cb.checked; alert(e.message); });
         })),
-        h('div', { class: 'sub' }, extOk ? 'Skills you install yourself run in a separate process with no network, no access to your files and none of your keys. Takes effect after a restart.' : 'Not available on this computer: ' + iso.reason + '. Extensions need Linux with user namespaces.'),
+        h('div', { class: 'sub' }, extOk ? 'Tools you install yourself run in a separate process with no network, no access to your files and none of your keys. Takes effect after a restart.' : 'Not available on this computer: ' + iso.reason + '. Extensions need Linux with user namespaces.'),
         caps.loadErrors.length ? h('div', { class: 'banner' }, 'Could not load: ' + caps.loadErrors.map(function (e) { return e.file + ' (' + e.message + ')'; }).join('; ')) : null));
 
     // Everything that needs an address or a text box lives here, closed by default.
     var adv = [builtinCard, optionalCard];
     var folder = box('Files folder', s.workspaceFolder, '30rem');
     adv.push(h('div', { class: 'skill-row', id: 'workspace-folder' }, h('strong', null, 'Files folder'),
-      h('p', { class: 'muted' }, 'The one folder the file skills (ask your files, read and write files, notes, PDFs, databases, speech, images) may use. They cannot reach anything outside it, and nothing in it is uploaded. ' + (s.workspaceFolder ? '' : 'Empty means the default folder inside Badgr Local\'s own folder.')),
+      h('p', { class: 'muted' }, 'The one folder the file tools (ask your files, read and write files, notes, PDFs, databases, speech, images) may use. They cannot reach anything outside it, and nothing in it is uploaded. ' + (s.workspaceFolder ? '' : 'Empty means the default folder inside Badgr Local\'s own folder.')),
       h('div', { class: 'row' }, folder, h('button', { class: 'act quiet', onclick: function () { save({ workspaceFolder: folder.value.trim() }); } }, 'Save folder'))));
     var addr = box('SearXNG address', s.searxngUrl);
     adv.push(h('div', { class: 'skill-row' }, h('strong', null, 'Web search server'),
@@ -779,20 +795,20 @@
       if (skillTest.busy) { result.appendChild(h('p', { class: 'muted' }, 'Working. A small model can take a minute.')); return; }
       if (!t) return;
       if (t.error) { result.appendChild(h('div', { class: 'banner' }, t.error + (t.code ? ' (' + t.code.replace(/_/g, ' ') + ')' : ''))); return; }
-      result.appendChild(h('p', { class: 'sub' }, t.skills.length ? 'Skills used: ' + t.skills.map(function (k) { return (SKILL_NAMES[k.name] || k.name) + (k.ok ? ' (worked)' : ' (failed' + (k.errorCode ? ': ' + String(k.errorCode).replace(/_/g, ' ') : '') + ')'); }).join(', ') : 'No skill was used for this task. The model answered on its own.'));
+      result.appendChild(h('p', { class: 'sub' }, t.skills.length ? 'Tools used: ' + t.skills.map(function (k) { return (SKILL_NAMES[k.name] || k.name) + (k.ok ? ' (worked)' : ' (failed' + (k.errorCode ? ': ' + String(k.errorCode).replace(/_/g, ' ') : '') + ')'); }).join(', ') : 'No tool was used for this task. The model answered on its own.'));
       result.appendChild(h('pre', null, t.reply || '(empty reply)'));
     }
     paint();
-    var go = h('button', { class: 'act', disabled: enabled.length === 0 || !skillTest.model, title: enabled.length === 0 ? 'Turn on a skill first.' : '', onclick: function () {
+    var go = h('button', { class: 'act', disabled: enabled.length === 0 || !skillTest.model, title: enabled.length === 0 ? 'Turn on a tool first.' : '', onclick: function () {
       skillTest.busy = true; skillTest.out = null; paint();
       api('/api/skills/test', { method: 'POST', body: { model: skillTest.model, prompt: skillTest.prompt } })
         .then(function (r) { skillTest.out = r; }).catch(function (e) { skillTest.out = { error: e.message }; })
         .then(function () { skillTest.busy = false; paint(); });
     } }, 'Run test');
-    adv.push(h('div', { class: 'skill-row', id: 'skill-test' }, h('strong', null, 'Test your skills'),
-      h('p', { class: 'muted' }, 'Try a task with the skills that are on. It runs on this computer only and never uses the paid backup.'),
+    adv.push(h('div', { class: 'skill-row', id: 'skill-test' }, h('strong', null, 'Test your tools'),
+      h('p', { class: 'muted' }, 'Try a task with the tools that are on. It runs on this computer only and never uses the paid backup.'),
       installed.length === 0 ? h('p', { class: 'muted' }, 'No model is installed yet. Download one in Models.') : [
-        enabled.length === 0 ? h('div', { class: 'banner' }, 'No skill is on yet. Turn one on to try it.') : null,
+        enabled.length === 0 ? h('div', { class: 'banner' }, 'No tool is on yet. Turn one on to try it.') : null,
         task, h('div', { class: 'row', style: 'margin-top:0.5rem' }, modelSel, go), result]));
     var det = h('details', { class: 'card', id: 'skills-advanced' }, h('summary', null, 'Advanced settings'), adv);
     if (skillsAdvancedOpen) det.setAttribute('open', '');
@@ -888,12 +904,12 @@
       paintStatus();
       hostedNote.replaceChildren();
       if (!(r.hosted && r.hosted.enabled)) return;
-      if ((play.hosted && play.hosted.signInRequired) || r.hosted.signInRequired) hostedNote.appendChild(h('div', { class: 'banner' }, 'The free online search runs are used up. Sign in under Skills to keep searching online. Chatting and your other skills still work.'));
+      if ((play.hosted && play.hosted.signInRequired) || r.hosted.signInRequired) hostedNote.appendChild(h('div', { class: 'banner' }, 'The free online search runs are used up. Sign in under Tools to keep searching online. Chatting and your other tools still work.'));
     }
     function busyText() {
       var sec = Math.max(0, Math.round((Date.now() - play.startedAt) / 1000));
       var slow = sec >= 30 ? ' This is taking a while; a larger model or a computer short on memory is slower. You can stop it.' : '';
-      return (skillsState().text === 'Skills: Automatic' ? 'Working on your answer on your computer' : 'Writing the answer on your computer') + '\u2026 ' + sec + 's.' + slow;
+      return (skillsState().text === 'Tools: Automatic' ? 'Working on your answer on your computer' : 'Writing the answer on your computer') + '\u2026 ' + sec + 's.' + slow;
     }
     // "3.8s latency | 0.6s first token | 36.5 tok/s", from this answer's own measurements only.
     function perfText(m) {
@@ -969,7 +985,7 @@
       }
       if (play.error) log.appendChild(h('div', { class: 'banner' }, play.error, play.canRetry ? h('span', null, ' ', h('button', { class: 'act', id: 'play-retry', onclick: function () { run(); } }, 'Try again')) : null));
     }
-    var hero = h('div', { class: 'hero' }, h('h3', null, 'What can I help you with?'), h('p', null, 'Test your local model and skills before connecting an app.'), h('div', { class: 'chips' }, [['Research the web', 'Research the latest news on '], ['Find products', 'Find the best-reviewed products for '], ['Write code', 'Write a function that '], ['Analyse websites', 'Read and summarise this page: ']].map(function (c) { return h('button', { class: 'chip', onclick: function () { box.value = c[1]; play.draft = c[1]; box.focus(); } }, c[0]); })));
+    var hero = h('div', { class: 'hero' }, h('h3', null, 'What can I help you with?'), h('p', null, 'Test your local model and tools before connecting an app.'), h('div', { class: 'chips' }, [['Research the web', 'Research the latest news on '], ['Find products', 'Find the best-reviewed products for '], ['Write code', 'Write a function that '], ['Analyse websites', 'Read and summarise this page: ']].map(function (c) { return h('button', { class: 'chip', onclick: function () { box.value = c[1]; play.draft = c[1]; box.focus(); } }, c[0]); })));
     var modelSel = h('select', { 'aria-label': 'Model' }, installed.map(function (n) { var op = h('option', { value: n }, n); if (n === play.model) op.selected = true; return op; }));
     modelSel.addEventListener('change', function () { play.model = modelSel.value; paintSkillsLine(); });
     var box = h('textarea', { 'aria-label': 'Message', rows: '2', placeholder: 'Ask anything...' }); box.value = play.draft;
@@ -1018,6 +1034,130 @@
   // ---- Models page: how this computer fits, the running model, what is downloaded, and what else would fit ----
   var browseModels = false, manageOpen = {};
   function tile(label, value, extra) { return h('div', { class: 'tile' }, h('div', { class: 'k' }, label), h('div', { class: 'v' }, value), extra || null); }
+
+  // ---- "Your local AI setup": pick Chat or Coding, run a small check for it, see what was measured and what is saved. ----
+  var TASK_LABEL = { chat: 'Chat', coding: 'Coding' };
+  // Try another setup: offer ONE other model that fits, show its download size, download only when asked, run the same check and keep the better one.
+  function findAlternative(task) {
+    altState = { stage: 'loading' }; refresh();
+    api('/api/local-test/alternative?task=' + task).then(function (r) { altState = r.alternative ? { stage: 'offer', alt: r.alternative, previous: r.previous } : { stage: 'none', reason: r.reason }; }).catch(function (e) { altState = { stage: 'none', reason: e.message }; }).then(refresh);
+  }
+  function runCompare(task) {
+    var alt = altState.alt, prev = altState.previous;
+    altState = { stage: 'downloading', alt: alt, previous: prev }; refresh();
+    api('/api/setup', { method: 'POST', body: { model: alt.name, approved: true } }).then(function () {
+      var poll = function () {
+        if (!altState || altState.stage !== 'downloading') return;
+        api('/api/overview').then(function (o) {
+          var st = (o.runtime && o.runtime.setup) || {};
+          if (st.phase === 'failed') { altState = { stage: 'none', reason: 'The other setup could not be started: ' + (st.error || 'unknown error') + ' Your saved setup is unchanged.' }; return refresh(); }
+          if (st.phase === 'ready' && o.runtime.activeModel === alt.name) {
+            altState = { stage: 'checking', alt: alt, previous: prev }; refresh();
+            return api('/api/local-test', { method: 'POST', body: { task: task, compare: true } }).then(function (r) {
+              altState = { stage: 'done', alt: alt, previous: prev, comparison: r.comparison, result: r.result, saved: r.saved };
+              if (r.profile) setupInfo = Object.assign({}, setupInfo, { profile: r.profile }); else setupInfo = null;
+            }).catch(function (e) { altState = { stage: 'none', reason: e.message }; }).then(refresh);
+          }
+          setTimeout(poll, 2000);
+        }).catch(function () { setTimeout(poll, 3000); });
+      };
+      setTimeout(poll, 1500);
+    }).catch(function (e) { altState = { stage: 'none', reason: e.message }; refresh(); });
+  }
+  function altPanel(task, info) {
+    var a = altState; if (!a) return null;
+    var close = h('button', { class: 'act quiet', onclick: function () { altState = null; refresh(); } }, a.stage === 'done' || a.stage === 'none' ? 'Close' : 'Cancel');
+    var body;
+    if (a.stage === 'loading') body = h('p', { class: 'sub' }, 'Looking for one other setup that fits this computer\u2026');
+    else if (a.stage === 'none') body = [h('p', { class: 'sub' }, a.reason), close];
+    else if (a.stage === 'offer') body = [h('p', null, h('strong', null, (a.alt.title || a.alt.name) + ' \u00b7 ' + (a.alt.quantization || '')), ' is a download of about ', h('strong', null, gb(a.alt.sizeBytes)), (a.alt.installed ? ' (already on this computer, so nothing to download)' : ''), '. It fits this computer. Badgr will start it, run the same small ' + TASK_LABEL[task].toLowerCase() + ' check, and keep whichever setup does better. Your saved setup is not changed unless the new one does better.'),
+      h('div', { class: 'row' }, h('button', { class: 'act', id: 'compare-go', onclick: function () { runCompare(task); } }, a.alt.installed ? 'Test it' : 'Download and test'), close)];
+    else if (a.stage === 'downloading') body = h('p', { class: 'sub' }, 'Getting ' + (a.alt.title || a.alt.name) + ' ready. This can take a few minutes. Your saved setup is unchanged.');
+    else if (a.stage === 'checking') body = h('p', { class: 'sub' }, 'Running the same check on ' + (a.alt.title || a.alt.name) + '\u2026');
+    else {
+      var c = a.comparison, line = function (x) { return x.model + ': ' + x.passed + ' of ' + x.total + ' passed' + (x.decodeTokensPerSecond != null ? ', ' + x.decodeTokensPerSecond + ' tokens/sec' : ', speed unavailable'); };
+      var verdict = !c ? (a.saved ? 'The new setup passed and is now saved.' : 'The new setup did not pass, so nothing was saved.')
+        : c.winner === 'new' ? 'The new setup did better and is now saved and remembered.'
+        : 'Your earlier setup stays saved and remembered' + (c.tie ? ' (the two were too close to call).' : '.') + ' The model running now is the one just tested; start ' + c.previous.model + ' from the list below to go back to it.';
+      body = [h('p', null, h('strong', null, verdict)), c ? h('ul', null, h('li', null, 'Earlier: ' + line(c.previous)), h('li', null, 'New: ' + line(c.current))) : null,
+        h('p', { class: 'sub' }, 'Two setups compared on a small check of 3 tasks. That does not show the best possible setup, and speed alone does not show answer quality.'), close];
+    }
+    return h('div', { class: 'card', id: 'compare-panel', style: 'margin-top:0.6rem' }, h('h3', null, 'Try another setup'), body);
+  }
+  // The shareable result image: drawn by Badgr Local from the saved setup, saved as a PNG on this computer. Nothing is uploaded.
+  function shareImage(task) {
+    return fetch('/api/local-test/share?task=' + task, { headers: { 'x-badgr-local': '1' } }).then(function (r) { return r.ok ? r.text() : r.json().then(function (e) { throw new Error(e.error || 'Could not make the image.'); }); }).then(function (svg) {
+      var svgBlob = new Blob([svg], { type: 'image/svg+xml' }), url = URL.createObjectURL(svgBlob);
+      return new Promise(function (resolve) {
+        var img = new Image();
+        img.onload = function () { var c = document.createElement('canvas'); c.width = 1200; c.height = 630; c.getContext('2d').drawImage(img, 0, 0); c.toBlob(function (png) { URL.revokeObjectURL(url); resolve(png ? { blob: png, name: 'badgr-local-' + task + '-setup.png' } : { blob: svgBlob, name: 'badgr-local-' + task + '-setup.svg' }); }, 'image/png'); };
+        img.onerror = function () { URL.revokeObjectURL(url); resolve({ blob: svgBlob, name: 'badgr-local-' + task + '-setup.svg' }); };
+        img.src = url;
+      });
+    }).then(function (f) { var a = document.createElement('a'); a.href = URL.createObjectURL(f.blob); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000); });
+  }
+  function localSetupCard(d, rt) {
+    if (setupInfo === null && !setupInfoBusy) {
+      setupInfoBusy = true;
+      api('/api/local-test').then(function (r) { setupInfo = r; }).catch(function () { setupInfo = { task: 'chat', profile: null, runningModel: null, codingCheckAvailable: { ok: true, reason: '' }, unreadable: true }; }).then(function () { setupInfoBusy = false; refresh(); });
+    }
+    var m = d.machine, gpu = m.gpus[0], info = setupInfo || { task: 'chat', profile: null, codingCheckAvailable: { ok: true, reason: '' } };
+    var task = info.task || 'chat', run = checkRun, res = run && run.result, prof = (run && run.profile) || info.profile;
+    var busy = !!(run && run.busy), running = rt.modelRunning;
+    var needsRuntime = task === 'coding' && !!(info.codingCheckAvailable && info.codingCheckAvailable.needsDownload);   // the isolated Python runtime downloads once, after this click
+    var codingBlocked = task === 'coding' && info.codingCheckAvailable && info.codingCheckAvailable.ok === false && !needsRuntime;
+    var shown = res && res.status !== 'not_run' ? { task: res.task, model: res.model, results: { passed: res.passed, total: res.total }, measured: res.measured, saved: !!run.saved } : prof && { task: prof.task, model: prof.model, results: prof.results, measured: prof.measured, saved: true };
+    var status = busy ? pill('Checking', 'neutral') : res && res.status === 'passed' ? pill(run.saved ? 'Ready' : 'Passed, not saved', run.saved ? 'ok' : 'neutral')
+      : res && res.status === 'failed' ? pill('Check failed', 'neutral') : res && res.status === 'not_run' ? pill('Not run', 'neutral')
+      : prof && prof.hardwareChanged ? pill('Check again', 'neutral') : prof ? pill('Ready', 'ok') : pill('Not checked', 'neutral');
+    function row(k, v) { return h('tr', null, h('td', null, k), h('td', null, v)); }
+    var meas = (shown && shown.measured) || {};
+    var rows = [
+      row('Task', TASK_LABEL[(shown && shown.task) || task]),
+      row('GPU', gpu ? gpu.name + (gpu.memoryTotalMb != null ? ' (' + mb(gpu.memoryTotalMb) + ')' : '') : (m.accelerator === 'apple-silicon' ? 'Apple silicon (shared memory)' : 'None detected')),
+      row('Model', (shown && shown.model) || (running ? rt.activeModel : unavailable)),
+      row('Runtime', (prof && prof.runtime) || rt.label || unavailable),
+      row('Status', status),
+      row('Check', shown ? shown.results.passed + ' of ' + shown.results.total + ' small ' + TASK_LABEL[shown.task].toLowerCase() + ' tasks passed' : 'Not run'),
+      row('Speed', meas.decodeTokensPerSecond != null ? meas.decodeTokensPerSecond + ' tokens/sec' : unavailable),
+      row('First response', ms(meas.firstResponseMs)),
+      row('Memory used', meas.memoryInUseBytes != null ? gb(meas.memoryInUseBytes) + (meas.memorySource === 'gpu' ? ' (GPU, whole computer)' : ' (RAM, whole computer)') : unavailable)
+    ];
+    var notes = [];
+    if (run && run.error) notes.push(h('div', { class: 'banner', role: 'alert' }, run.error));
+    if (res && res.status === 'not_run') notes.push(h('div', { class: 'banner', role: 'alert' }, res.reason));
+    if (res && res.status === 'failed') notes.push(h('div', { class: 'banner', role: 'alert' }, 'This setup passed ' + res.passed + ' of ' + res.total + ' small tasks, so it was not saved' + (prof ? ' and the earlier saved setup was kept' : '') + '. Try a different model from the list below.'));
+    if (run && run.saveError) notes.push(h('div', { class: 'banner', role: 'alert' }, run.saveError));
+    if (!res && prof && prof.hardwareChanged) notes.push(h('div', { class: 'banner', role: 'alert' }, 'This computer\u2019s GPU or memory is different from when this setup was checked. Run the check again before relying on these numbers.'));
+    if (!res && prof && running && prof.model !== rt.activeModel) notes.push(h('div', { class: 'sub' }, 'The saved setup used ' + prof.model + '. The model running now is ' + rt.activeModel + '.'));
+    if (info.profileError) notes.push(h('div', { class: 'banner', role: 'alert' }, info.profileError));
+    if (codingBlocked) notes.push(h('div', { class: 'sub', id: 'coding-blocked' }, 'The coding check is not available on this computer. ' + info.codingCheckAvailable.reason));
+    if (needsRuntime) notes.push(h('div', { class: 'sub', id: 'coding-download' }, info.codingCheckAvailable.reason + ' Nothing downloads until you press the button.'));
+    var picks = ['chat', 'coding'].map(function (t) {
+      return h('button', { class: t === task ? 'act' : 'act quiet', 'aria-pressed': String(t === task), disabled: busy ? 'disabled' : null, onclick: function () {
+        api('/api/settings', { method: 'PUT', body: { task: t } }).then(function () { setupInfo = null; checkRun = null; altState = null; recs = null; refresh(); }).catch(function (e) { alert(e.message); });
+      } }, TASK_LABEL[t]);
+    });
+    var can = running && !busy && !codingBlocked;
+    return h('section', { class: 'card', id: 'local-setup' }, h('h2', { class: 'cap' }, 'Your local AI setup'),
+      h('div', { class: 'row', style: 'margin-bottom:0.5rem' }, h('span', null, 'What do you want to do?'), picks),
+      h('div', { class: 'sub' }, 'Images and video are not supported.'),
+      h('table', null, h('tbody', null, rows)), notes,
+      h('div', { class: 'row', style: 'margin-top:0.6rem' }, h('button', { class: 'act', id: 'run-check', disabled: can ? null : 'disabled', onclick: function () {
+        checkRun = { busy: true }; refresh();
+        api('/api/local-test', { method: 'POST', body: needsRuntime ? { task: task, approved: true } : { task: task } }).then(function (r) {
+          checkRun = { result: r.result, saved: r.saved, saveError: r.saveError, profile: r.profile };
+          if (r.profile) setupInfo = Object.assign({}, setupInfo, { profile: r.profile });
+          if (needsRuntime) setupInfo = null;   // read again: the runtime is installed now
+        }).catch(function (e) { checkRun = { error: e.message }; }).then(refresh);
+      } }, busy ? 'Checking\u2026' : needsRuntime ? 'Download and run check' : 'Run check'),
+        h('button', { class: 'act quiet', id: 'try-another', disabled: can && info.profile && !altState ? null : 'disabled', title: info.profile ? '' : 'Run a check that passes first.', onclick: function () { findAlternative(task); } }, 'Try another setup'),
+        info.profile ? h('button', { class: 'act quiet', id: 'share-result', onclick: function (ev) { var b = ev.currentTarget; b.disabled = true; shareImage(task).catch(function (e) { alert(e.message); }).then(function () { b.disabled = false; }); } }, 'Share result') : null,
+        running ? null : h('span', { class: 'muted' }, 'Start a model first.')),
+      altPanel(task, info),
+      h('p', { class: 'sub' }, 'The check is a small sample of 3 short tasks. It shows this setup works for the task, not how good it is overall.' + (task === 'coding' ? ' Code the model writes runs in an offline sandbox.' : '')));
+  }
+
   function renderModels(d, rq) {
     var rt = d.runtime, m = d.machine, inst = d.ollama.installed || [], running = {};
     (d.ollama.loaded || []).forEach(function (l) { running[l.name] = true; });
@@ -1051,6 +1191,7 @@
     if (rt.download) { curBody.push(progressBox(rt.download)); if (!fast) fast = setInterval(refresh, 1000); }
     if (rt.failedDownload) curBody.push(h('div', { class: 'banner' }, 'The download of ' + rt.failedDownload.name + ' did not finish: ' + rt.failedDownload.error + ' Nothing is lost. Start it again and it continues from where it stopped.'));
     nodes.push(h('section', { class: 'card', id: 'current-model' }, h('h2', { class: 'cap' }, 'Current model'), curBody));
+    nodes.push(localSetupCard(d, rt));
 
     var rows = [];
     inst.forEach(function (mo) {
@@ -1068,9 +1209,12 @@
       h('table', null, h('thead', null, h('tr', null, h('th', null, 'Model'), h('th', null, 'Size'), h('th', null, 'State'), h('th', null, 'Automatic tools'), h('th', null, ''))), h('tbody', null, rows)),
       h('div', { id: 'test-out', class: 'sub', style: 'margin-top:0.6rem' }, lastTest)));
 
-    if (recs === null && !recsBusy) {
+    // Recommendations are for the chosen task: wait until the saved task is known, and drop a list fetched for a different task.
+    var wantTask = setupInfo && setupInfo.task;
+    if (recs && recs.task !== wantTask) recs = null;
+    if (recs === null && !recsBusy && wantTask) {
       recsBusy = true;
-      api('/api/model-recommendations').then(function (r) { recs = r; }).catch(function (e) { recs = { models: [], offline: true, error: e.message }; }).then(function () { recsBusy = false; refresh(); });
+      api('/api/model-recommendations?task=' + encodeURIComponent(wantTask)).then(function (r) { recs = r; }).catch(function (e) { recs = { models: [], offline: true, error: e.message }; }).then(function () { recsBusy = false; refresh(); });
     }
     var have = {}; inst.forEach(function (x) { have[x.name] = true; });
     var more = recs ? recs.models.filter(function (c) { return !have[c.name] && c.fit !== 'too_large'; }) : [];
@@ -1113,7 +1257,7 @@
     var bkOn = on('cloudBackup') && o.backup && o.backup.enabled;
     nodes.push(h('section', { class: 'card', id: 'runtime-permissions' }, h('h2', { class: 'cap' }, 'Runtime & permissions'),
       line('Runtime', h('span', null, rt.label)), line('Hardware detection', h('span', { class: 'muted' }, 'Automatic')), line('Model selection', h('span', { class: 'muted' }, 'Automatic')),
-      line('Skill permissions', link('Manage', 'ai-api', 'capabilities')),
+      line('Tool permissions', link('Manage', 'ai-api', 'capabilities')),
       line('Hosted fallback', sw('hosted-fallback', hostedOn, 'Hosted fallback', function (cb) { setHosted(cb, null); })),
       line('Paid cloud compute', on('cloudBackup') ? [pill(bkOn ? 'On' : 'Off', bkOn ? 'warn' : 'neutral'), link('Manage', 'compute', 'backup')] : pill('Off', 'neutral')),
       h('p', { class: 'muted' }, 'Paid cloud compute stays off until you set it up, approve sending requests and set a monthly limit.')));
@@ -1137,7 +1281,7 @@
   var NAV = {
     overview: [['summary', 'Summary']],
     workloads: [['models', 'Models'], ['requests', 'Requests']],
-    'ai-api': [['connect', 'Connect apps'], ['playground', 'Playground'], ['capabilities', 'Skills']],
+    'ai-api': [['connect', 'Connect apps'], ['playground', 'Playground'], ['capabilities', 'Tools']],
     compute: [['computer', 'This computer'], ['backup', 'Cloud backup'], ['gpu', 'Your GPU']],
     settings: [['privacy', 'Settings']]
   };
@@ -1159,7 +1303,7 @@
     'Connect any application': 'ai-api/connect', 'Hardware': 'compute/computer', 'Applications and agents': 'ai-api/connect',
     'Become a compute provider': 'compute/gpu', 'Connect this GPU to Badgr': 'compute/gpu',
     'Performance: hardware right now': 'workloads/requests', 'Performance: speed by model': 'workloads/requests',
-    'Local API': 'ai-api/connect', 'Badgr Local API keys': 'ai-api/connect', 'Logging and access': 'settings/advanced'
+    'Local API': 'ai-api/connect', 'Badgr Local API keys': 'ai-api/connect', 'Logging and access': 'settings/advanced', 'Use this computer from your other devices': 'settings/advanced'
   };
   var SOURCES = { 'workloads/models': ['overview'], 'ai-api/connect': ['overview', 'settings'], 'compute/computer': ['overview'], 'compute/backup': ['overview', 'settings'], 'compute/gpu': ['overview', 'settings'], 'settings/keys': ['settings'], 'settings/advanced': ['settings'] };
   function placeNodes(nodes, fallback) {
@@ -1251,7 +1395,7 @@
       h('section', { class: 'card', id: 'local-ai' }, h('h2', { class: 'cap' }, 'Local AI'),
         line('Model', [h('span', { id: 'local-model' }, rt.activeModel || 'None running'), running ? pill('Running', 'ok') : pill(STAGE_LABEL[rt.stage] || rt.stage, 'neutral')]),
         line('API', [h('code', { id: 'local-address' }, g.baseUrl), h('button', { class: 'act quiet', id: 'copy-address', onclick: function () { copyText(g.baseUrl, copied, 'the address'); } }, 'Copy'), copied]),
-        line('Skills', h('span', { id: 'local-skills', title: skills.title }, skills.text.replace(/^Skills: /, ''))),
+        line('Tools', h('span', { id: 'local-skills', title: skills.title }, skills.text.replace(/^Tools: /, ''))),
         h('div', { class: 'row', style: 'margin-top:0.6rem' }, buttons))];
     if (!rt.apiReady) { var st = statusCard(o); nodes.push(st); var first = onboardingCard(o); if (first) nodes.push(first); }
     if (guide) { var box = h('section', { class: 'card', id: 'connect-guide' }); box.replaceChildren.apply(box, connectGuide(o, h('span', { class: 'muted', role: 'status', id: 'guide-status' }, '')).filter(Boolean)); nodes.push(box); }
@@ -1260,7 +1404,7 @@
       h('details', { id: 'more-apps', style: 'margin-top:0.7rem' }, h('summary', null, 'More apps'), h('div', { class: 'tiles', style: 'margin-top:0.6rem' }, appTile('other')))));
     nodes.push(h('section', { class: 'card', id: 'earn-gpu' }, h('h2', { class: 'cap' }, 'Earn with your GPU'),
       h('p', { class: 'sub' }, 'Have spare GPU time? Connect compatible hardware to Badgr and earn.'),
-      h('a', { class: 'act quiet', id: 'earn-gpu-link', href: 'https://aibadgr.com/supply', target: '_blank', rel: 'noopener' }, 'Earn with your GPU')));
+      h('a', { class: 'act quiet', id: 'earn-gpu-link', href: 'https://aibadgr.com/earn', target: '_blank', rel: 'noopener' }, 'Earn with your GPU')));
     var f = machineFacts(o);
     nodes.push(h('div', { class: 'pg-foot', id: 'overview-foot' }, h('span', null, h('span', { class: 'dot' }), 'Local'), h('span', null, 'RAM ', h('b', null, f.ram)), h('span', null, 'GPU: ', h('b', null, f.gpu)), h('span', null, 'Local cost ', h('b', null, '$0'))));
     return nodes;
@@ -1277,7 +1421,7 @@
     else {
       var need = SOURCES[here] || ['settings'];
       var loadOverview = need.indexOf('overview') >= 0 ? api('/api/overview').then(function (d) { return placeNodes(renderOverview(d), 'compute/computer'); }) : Promise.resolve({});
-      var loadSettings = need.indexOf('settings') >= 0 ? Promise.all([api('/api/settings'), api('/api/clients'), api('/api/overview'), api('/api/capabilities'), byoCache ? Promise.resolve(byoCache) : api('/api/byo').then(function (b) { byoCache = b; return b; }).catch(function () { return null; })]).then(function (r) { return placeNodes(renderSettings({ settings: r[0], clients: r[1].clients, overview: r[2], caps: r[3], byo: r[4] }), 'settings/advanced'); }) : Promise.resolve({});
+      var loadSettings = need.indexOf('settings') >= 0 ? Promise.all([api('/api/settings'), api('/api/clients'), api('/api/overview'), api('/api/capabilities'), byoCache ? Promise.resolve(byoCache) : api('/api/byo').then(function (b) { byoCache = b; return b; }).catch(function () { return null; }), api('/api/relay').catch(function () { return null; })]).then(function (r) { return placeNodes(renderSettings({ settings: r[0], clients: r[1].clients, overview: r[2], caps: r[3], byo: r[4], relay: r[5] }), 'settings/advanced'); }) : Promise.resolve({});
       p = Promise.all([loadOverview, loadSettings]).then(function (g) { return ownedBy(here, g); });
     }
     return p.then(function (nodes) { if (fast && !nodes.some(function (n) { return n && (n.id === 'setup-card' || n.id === 'runtime-status' || n.id === 'dl-progress' || (n.querySelector && n.querySelector('#dl-progress'))); })) { clearInterval(fast); fast = null; }   // setup is over: stop the fast refresh

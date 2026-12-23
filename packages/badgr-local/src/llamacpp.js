@@ -248,7 +248,12 @@ export class LlamaCppRuntime {
       for await (const chunk of res.body) {
         if (writeError) break;
         have += chunk.length; note({ doneBytes: have });
-        if (!out.write(chunk)) await new Promise((r) => { out.once('drain', r); out.once('error', r); });
+        if (!out.write(chunk)) {
+          await new Promise((r) => {
+            const done = () => { out.off('drain', done); out.off('error', done); r(); };   // both removed, or one piles up per chunk
+            out.on('drain', done); out.on('error', done);
+          });
+        }
       }
     } catch { out.destroy(); throw new OllamaError('unreachable', 'The download was interrupted. Run it again to resume.'); }
     if (writeError) { out.destroy(); throw new OllamaError(writeError.code === 'ENOSPC' ? 'disk_full' : 'ollama_error', writeError.code === 'ENOSPC' ? 'The disk is full. Free up some space; the download resumes from where it stopped.' : `The model file could not be written: ${writeError.code ?? writeError.message}.`); }

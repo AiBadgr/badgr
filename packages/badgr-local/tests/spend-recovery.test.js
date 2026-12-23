@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { SpendLedger, callBackup, TooEarly, RECONCILE_AFTER_MS } from '../src/fallback.js';
+import { fileURLToPath } from 'node:url';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'badgr-local-spend-'));
 const DEC1 = Date.UTC(2026, 11, 1);
@@ -14,8 +15,9 @@ const file = (dir, m = '2026-12') => path.join(dir, `spend-${m}.jsonl`);
 describe('submitted requests are never released by time', () => {
   it('a real process killed after the request was sent keeps its reserved cost, hours and days later', async () => {
     const dir = tmp();
-    const crashed = await promisify(execFile)(process.execPath, [new URL('./helpers/crash-after-submit.mjs', import.meta.url).pathname, dir, '0.9', '1']).catch((e) => e); // killed by SIGKILL, so it rejects
-    expect(crashed.signal).toBe('SIGKILL');
+    const crashed = await promisify(execFile)(process.execPath, [fileURLToPath(new URL('./helpers/crash-after-submit.mjs', import.meta.url)), dir, '0.9', '1']).catch((e) => e); // killed by SIGKILL, so it rejects
+    if (process.platform === 'win32') expect(crashed.code).toBeGreaterThan(0); // Windows reports a killed process as a non-zero exit code, with no signal name
+    else expect(crashed.signal).toBe('SIGKILL');
     const stdout = crashed.stdout;
     expect(stdout).not.toBe('refused');
     let t = Date.now();

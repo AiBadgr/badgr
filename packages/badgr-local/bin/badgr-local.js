@@ -7,7 +7,10 @@ import { openUrl } from '../src/openUrl.js';
 import { defaultConfigDir } from '../src/config.js';
 
 const args = process.argv.slice(2);
-if (args[0] === 'serve') {
+if (args[0] === 'benchmark' || args[0] === 'bench') {
+  const { benchmarkCli } = await import('../src/benchmarkCli.js');
+  process.exitCode = await benchmarkCli(args.slice(1));
+} else if (args[0] === 'serve') {
   const { launchModel, LaunchError } = await import('../src/launch.js');
   const i = args.indexOf('--port');
   try {
@@ -31,7 +34,7 @@ const rtArg = args.indexOf('--runtime');
 const requestedRuntime = rtArg >= 0 ? args[rtArg + 1] : process.env.BADGR_LOCAL_RUNTIME;   // unset means: use Ollama if the user already has it, else llama.cpp
 let runtimeChoice = String(requestedRuntime ?? 'auto').toLowerCase();
 if (args.includes('--help') || args.includes('-h')) {
-  console.log('Usage: badgr-local [--port <1024-65535>] [--runtime auto|llama.cpp|ollama] [--no-open]\n       badgr-local serve <model> [--runtime auto|llamacpp|ollama] [--port <n>] [--yes] [--force]\n\nOpens a private control panel and local API for AI models on this computer. It uses Ollama when you already have it running, otherwise its built-in llama.cpp (--runtime forces one).');
+  console.log('Usage: badgr-local [--port <1024-65535>] [--runtime auto|llama.cpp|ollama] [--no-open]\n       badgr-local serve <model> [--runtime auto|llamacpp|ollama] [--port <n>] [--yes] [--force]\n       badgr-local benchmark [--yes] [--no-download] [--max <n>]\n\nOpens a private control panel and local API for AI models on this computer. It uses Ollama when you already have it running, otherwise its built-in llama.cpp (--runtime forces one).');
   process.exit(0);
 }
 if (port !== undefined && (!Number.isInteger(port) || port < 1024 || port > 65535)) {

@@ -23,7 +23,7 @@ describe('badgr local', () => {
   });
   it('finds the checkout copy when not bundled, and null when absent', () => {
     const notBundled = { resolve: () => { throw new Error('nope'); } };
-    expect(findBadgrLocalBin(notBundled, () => true)).toMatch(/badgr-local\/bin\/badgr-local\.js$/);
+    expect(findBadgrLocalBin(notBundled, () => true)).toMatch(/badgr-local[\\/]bin[\\/]badgr-local\.js$/);
     expect(findBadgrLocalBin(notBundled, () => false)).toBeNull();
   });
 });

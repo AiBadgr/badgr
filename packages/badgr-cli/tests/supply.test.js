@@ -46,7 +46,7 @@ it('claims, starts and links a supplier with separate mounts and stable credenti
     expect(runs).toHaveLength(1);
     expect(runs[0][1]).toEqual(expect.arrayContaining([
       `type=bind,src=${ctx.dir},dst=/badgr-connect,readonly`,
-      `type=bind,src=${ctx.dir}/supplier-status,dst=/badgr-status`,
+      `type=bind,src=${path.join(ctx.dir, 'supplier-status')},dst=/badgr-status`,
     ]));
     expect(runs[0][1].join(' ')).not.toContain(token);
     expect(runs[0][1].join(' ')).not.toContain(config.apiKey);

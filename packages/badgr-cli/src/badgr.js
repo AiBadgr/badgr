@@ -40,6 +40,7 @@ import { connectCommand, providerCommand }    from './commands/connect.js';
 import { appsCommand, appIdForLaunch, launchAppCommand } from './commands/apps.js';
 import { modelIdForLaunch, launchModelCommand } from './commands/launchModel.js';
 import { localCommand } from './commands/local.js';
+import { notebookCommand } from './commands/notebook.js';
 
 const HELP = `
 ${chalk.bold('badgr')} — run or serve GPU workloads from one command
@@ -54,6 +55,7 @@ ${chalk.bold('COMMANDS')}
   ${chalk.cyan('badgr detect <path>')}       Inspect a project and report the GPU job Badgr would run
   ${chalk.cyan('badgr run <command>')}       Run a one-off GPU job
   ${chalk.cyan('badgr local')}  Open Badgr Local (control panel and local API). No account, no Ollama or Docker needed
+  ${chalk.cyan('badgr benchmark')}  Find the best local model for this computer and get a shareable result card (short form: badgr bench)
   ${chalk.cyan('badgr launch <model>')}  Serve a local model (for example qwen3:8b) and open the Badgr Local control panel. No account needed
   ${chalk.cyan('badgr launch cline|claude|codex|opencode|commandcode|playwright "<task>"')}  Run a coding/testing workload on a CPU VM — image + command auto-selected
   ${chalk.cyan('badgr launch <source> -- <command>')}  Advanced escape hatch: run any other command on a CPU VM
@@ -73,6 +75,7 @@ ${chalk.bold('COMMANDS')}
   ${chalk.cyan('badgr restart <id>')}        Relaunch an endpoint with the same config and API key
   ${chalk.cyan('badgr rerun <id>')}          Replay a past job or endpoint with its exact original spec
   ${chalk.cyan('badgr heartbeat <id>')}      Reset an endpoint's idle-timeout clock
+  ${chalk.cyan('badgr notebook start')}      Private GPU Jupyter notebook with storage that stays between sessions
   ${chalk.cyan('badgr key <id>')}            Show the endpoint key saved for a hosted --cmd serve
   ${chalk.cyan('badgr receipts')}            Show cost history
   ${chalk.cyan('badgr test')}               Run an end-to-end test (provision → run → teardown)
@@ -324,6 +327,8 @@ async function main() {
     case 'detect':   return detectCommand(config, rest, chalk);
     case 'run':      return runCommand(config, rest, chalk);
     case 'local':    return localCommand(rest, chalk);
+    case 'benchmark':
+    case 'bench':    return localCommand(['benchmark', ...rest], chalk);
     case 'launch':   return appIdForLaunch(rest) ? launchAppCommand(config, rest, chalk) : modelIdForLaunch(rest) ? launchModelCommand(config, rest, chalk) : launchCommand(config, rest, chalk);
     case 'job':      return jobCommand(config, rest, chalk);
     case 'artifacts': return artifactsCommand(config, rest, chalk);
@@ -337,6 +342,7 @@ async function main() {
     case 'rerun':     return rerunCommand(config, rest, chalk);
     case 'heartbeat': return heartbeatCommand(config, rest, chalk);
     case 'key':       return keyCommand(config, rest, chalk);
+    case 'notebook':  return notebookCommand(config, rest, chalk);
     case 'diagnose':    return diagnoseCommand(config, rest, chalk);
     case 'run-issue':   return diagnoseCommand(config, rest, chalk); // alias — matches the /run-issue web flow name
     case 'doctor':      return doctorCommand(config, rest, chalk);

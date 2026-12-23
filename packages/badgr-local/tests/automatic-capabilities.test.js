@@ -73,7 +73,7 @@ afterEach(async () => {
 });
 
 describe('defaults', () => {
-  it('a brand-new install has automatic mode and the built-in web skills on, and the user can switch them off', async () => {
+  it('a brand-new install has automatic mode and the built-in web tools on, and the user can switch them off', async () => {
     const fresh = createLocalServer({ configDir: fs.mkdtempSync(path.join(os.tmpdir(), 'badgr-local-fresh-')), ollama: new OllamaClient(ollama.url), detect: async () => machine, machineId: null });
     const b = `http://127.0.0.1:${(await fresh.listen(0)).port}`;
     const m = (p, o = {}) => fetch(b + p, { method: o.method ?? 'GET', headers: { 'x-badgr-local': '1', 'content-type': 'application/json' }, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
@@ -86,7 +86,7 @@ describe('defaults', () => {
       expect((await (await m('/api/capabilities')).json()).capabilities.find((c) => c.id === 'web_search').enabled).toBe(false);
     } finally { await fresh.close(); }
   });
-  it('an existing install keeps its own choices: the web skills it never enabled stay off, and the local skills it did not switch off come on', async () => {
+  it('an existing install keeps its own choices: the web tools it never enabled stay off, and the local tools it did not switch off come on', async () => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'badgr-local-existing-'));
     fs.writeFileSync(path.join(d, 'capabilities.json'), '{}');
     const old = createLocalServer({ configDir: d, ollama: new OllamaClient(ollama.url), detect: async () => machine, machineId: null });
@@ -117,7 +117,7 @@ describe('dynamic selection of any approved capability', () => {
     await chat(ask('Summarise https://a.example/x and search for the latest prices'));
     expect(offered(chatCalls()[0])).toEqual(['web_search']);
   });
-  it('a newly approved hosted skill is offered for a matching request through the real gateway, and not for an ordinary one', async () => {
+  it('a newly approved hosted tool is offered for a matching request through the real gateway, and not for an ordinary one', async () => {
     await turnOnHosted();
     hostedTools = [...hostedTools, hostedTool('currency_convert', { query: { type: 'string' } })];
     await mgmt('/api/hosted/refresh', { method: 'POST' });
@@ -268,7 +268,7 @@ describe('3-5. live information', () => {
 });
 
 describe('7-8. permissions and application-owned tools', () => {
-  it('a disabled skill is never offered and never executed, even if the model asks for it', async () => {
+  it('a disabled tool is never offered and never executed, even if the model asks for it', async () => {
     await enable('web_search'); await auto();
     script = (i) => (i === 0 ? [200, msg('', toolCall('web_read_page', { url: 'https://a.example/x' }))] : [200, msg('Could not read it.')]);
     const j = await (await chat(ask('Summarise https://a.example/x'))).json();

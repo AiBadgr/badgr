@@ -20,16 +20,16 @@ afterEach(async () => { await app.close(); });
 const page = async () => (await fetch(base + '/')).text();
 
 describe('dashboard navigation', () => {
-  it('shows Overview first, then Models, Skills, Playground and Settings, and builds Compute hidden for a later release', async () => {
+  it('shows Overview first, then Models, Tools, Playground and Settings, and builds Compute hidden for a later release', async () => {
     const html = await page();
     const tabs = [...html.matchAll(/<button role="tab" id="tab-([a-z-]+)"[^>]*data-view="[a-z-]+"[^>]*>([^<]+)<\/button>/g)].map((m) => m[2]);
-    expect(tabs).toEqual(['Overview', 'Models', 'Skills', 'Playground', 'Settings', 'Compute']);
+    expect(tabs).toEqual(['Overview', 'Models', 'Tools', 'Playground', 'Settings', 'Compute']);
     expect(html).toMatch(/id="tab-compute"[^>]*hidden/);
-    for (const t of ['Overview', 'Models', 'Skills', 'Playground', 'Settings']) expect(html).not.toMatch(new RegExp(`id="tab-[a-z-]+"[^>]*hidden[^>]*>${t}<`));
+    for (const t of ['Overview', 'Models', 'Tools', 'Playground', 'Settings']) expect(html).not.toMatch(new RegExp(`id="tab-[a-z-]+"[^>]*hidden[^>]*>${t}<`));
     expect(html).toContain('id="hdr-status"');                               // compact header: runtime, active model, API status
     expect(html).toContain("show('overview', 'summary'); });\n})();");       // the Overview is the landing page
     for (const s of ['API and keys', 'Request history', 'Advanced settings']) expect(html).toContain(`'${s}'`);
-    expect(html).toContain("skills: ['ai-api', 'capabilities']");            // Skills is its own tab, not a Settings section
+    expect(html).toContain("skills: ['ai-api', 'capabilities']");            // Tools is its own tab, not a Settings section
   });
 
   it('keeps each page reachable through its tab, and routes cards by heading', async () => {
@@ -54,21 +54,21 @@ describe('dashboard navigation', () => {
     for (const t of titles) expect(home, `no home for "${t}"`).toContain(`'${t}':`);
   });
 
-  it('builds the Models, Skills and Settings pages from the design, with options under Advanced settings', async () => {
+  it('builds the Models, Tools and Settings pages from the design, with options under Advanced settings', async () => {
     const html = await page();
     const models = html.slice(html.indexOf('function renderModels'), html.indexOf('function renderSettingsHome'));
     for (const t of ['Browse models', "'RAM'", "'GPU'", "'Storage'", 'Current model', 'Downloaded models', 'Recommended for your computer', "'Start'", "'Stop'", "'Manage'", "'Download'"]) expect(models).toContain(t);
     const skills = html.slice(html.indexOf('function renderSkills'), html.indexOf('var skillsAdvancedOpen'));
-    for (const t of ['Automatic skill selection', 'Let Badgr decide which skills to use.', 'Badgr uses available skills automatically when needed.', 'Web search', 'Read web pages', 'Files and notes', 'Calculator', 'Code', 'Images', 'Speech', 'Needs setup', 'Individual skills and permissions', 'Installed extensions', 'No extensions installed.', 'Hosted tools and community extensions', 'Hosted tools', 'Community extensions', 'Advanced settings']) expect(skills).toContain(t);
+    for (const t of ['Automatic tool selection', 'Let Badgr decide which tools to use.', 'Badgr uses available tools automatically when needed.', 'Web search', 'Read web pages', 'Files and notes', 'Calculator', 'Code', 'Images', 'Speech', 'Needs setup', 'Individual tools and permissions', 'Installed extensions', 'No extensions installed.', 'Hosted tools and community extensions', 'Hosted tools', 'Community extensions', 'Advanced settings']) expect(skills).toContain(t);
     // the address and text boxes sit inside the closed Advanced settings disclosure, never in the default page
     expect(skills.slice(0, skills.indexOf('var adv = [builtinCard'))).not.toContain('SearXNG address');
     const settings = html.slice(html.indexOf('function renderSettingsHome'), html.indexOf('// Navigation follows'));
-    for (const t of ['API & connections', 'API status', 'API address', 'API keys', 'Request history', 'View history', 'Runtime & permissions', 'Hardware detection', 'Model selection', 'Skill permissions', 'Hosted fallback', 'Paid cloud compute', 'Advanced settings']) expect(settings).toContain(t);
+    for (const t of ['API & connections', 'API status', 'API address', 'API keys', 'Request history', 'View history', 'Runtime & permissions', 'Hardware detection', 'Model selection', 'Tool permissions', 'Hosted fallback', 'Paid cloud compute', 'Advanced settings']) expect(settings).toContain(t);
   });
 
-  it('does not overclaim: skills follow the model policy, search status needs a real reading, and a failed setup still allows manual choice', async () => {
+  it('does not overclaim: tools follow the model policy, search status needs a real reading, and a failed setup still allows manual choice', async () => {
     const html = await page();
-    expect(html).toContain("Skills: Off for this model");                     // a model measured as unreliable at choosing tools gets no automatic skills
+    expect(html).toContain("Tools: Off for this model");                     // a model measured as unreliable at choosing tools gets no automatic skills
     expect(html).toContain("ts.level === 'not_recommended'");
     expect(html).toContain("if (!d.search) return pill('Unavailable', 'neutral');");   // an unreadable health check is never shown as Ready
     const models = html.slice(html.indexOf('function renderModels'), html.indexOf('function renderSettingsHome'));
@@ -92,7 +92,7 @@ describe('dashboard navigation', () => {
     expect(home).toContain('container or on another computer');
     expect(home).toContain('has not tested');                                  // a guide, not a verified integration
     expect(home).not.toMatch(/'(Install|Open app|Launch)'/);                   // Badgr Local does not install or start these apps
-    expect(html).toContain("'Test your local model and skills before connecting an app.'");
+    expect(html).toContain("'Test your local model and tools before connecting an app.'");
     expect(html).toContain("'Connect an app');");                              // Playground button
   });
 });

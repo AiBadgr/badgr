@@ -87,7 +87,7 @@ describe('local deploy', () => {
     const text = readFileSync(file, 'utf8');
     const token = text.match(/OPENCLAW_GATEWAY_TOKEN=(\w+)/)[1];
     expect(token).toHaveLength(48);
-    expect((statSync(file).mode & 0o777).toString(8)).toBe('600');
+    if (process.platform !== 'win32') expect((statSync(file).mode & 0o777).toString(8)).toBe('600');   // Windows has ACLs, not mode bits
     expect(docker.calls[0][1].join(' ')).not.toContain(token);
     expect(JSON.stringify(res)).not.toContain(token);
     expect(readFileSync(stateFile, 'utf8')).not.toContain(token);

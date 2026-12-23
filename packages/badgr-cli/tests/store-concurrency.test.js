@@ -3,9 +3,10 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { addReceipt, addDeployment, loadStore } from '../src/store.js';
 
-const STORE_MODULE = resolve(import.meta.dirname, '../src/store.js');
+const STORE_MODULE = pathToFileURL(resolve(import.meta.dirname, '../src/store.js')).href; // ESM import needs a URL on Windows
 
 function runWriter(storeFile, n) {
   const code = `

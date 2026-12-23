@@ -1,6 +1,6 @@
 # Contributing to Badgr Local
 
-Badgr Local is Apache-2.0. Bug fixes, new skills and better skills are welcome.
+Badgr Local is Apache-2.0. Bug fixes, new tools and better tools are welcome.
 
 ## Run it from source
 
@@ -15,7 +15,7 @@ npm test             # vitest
 
 Needs Node 20.10 or newer. Ollama is optional; without it the built-in llama.cpp is used.
 
-## Two ways to add a skill
+## Two ways to add a tool
 
 ### 1. A community extension (one file, no fork needed)
 
@@ -38,8 +38,8 @@ Permissions: `network:http`, `hosted:mcp`, `files:read`, `files:write`, `code:ru
 `model:vision`, `system:read`. Declare the fewest you need. The user is shown each one and must grant it. The full
 descriptions are in [`src/capabilities.js`](src/capabilities.js).
 
-To try it: copy the file to `~/.badgr-local/extensions/`, turn on "Allow installed extensions" on the Skills page, restart,
-then turn the skill on. Each call runs in a separate sandboxed child process.
+To try it: copy the file to `~/.badgr-local/extensions/`, turn on "Allow installed extensions" on the Tools page, restart,
+then turn the tool on. Each call runs in a separate sandboxed child process.
 
 **Platform note:** extensions are currently refused on macOS and Windows, because the sandbox needs Linux user namespaces
 (see `docs/badgr-local.md`, "Community extensions"). Test yours on Linux. Do not add a dependency; an extension is one file.
@@ -47,20 +47,20 @@ then turn the skill on. Each call runs in a separate sandboxed child process.
 Share an extension by opening a pull request that adds it under `examples/` with a short comment at the top saying what it
 does and which permissions it needs and why.
 
-### 2. A built-in skill, or an improvement to one
+### 2. A built-in tool, or an improvement to one
 
-Built-in skills live in [`src/builtin/local/skills.js`](src/builtin/local/skills.js) (the `LOCAL_SKILLS` list) with their
+Built-in tools live in [`src/builtin/local/skills.js`](src/builtin/local/skills.js) (the `LOCAL_SKILLS` list) with their
 helpers beside it (`calc.js`, `records.js`, `workspace.js`, `sandbox.js`, `sqliteQuery.js`). Web search and the page reader
 are in `src/builtin/`.
 
-Rules a built-in skill must keep:
+Rules a built-in tool must keep:
 
 - It works on this computer. It opens no network connection itself; reach for services only through `ctx`, which is filled
   from the permissions the user granted.
 - Files are confined to the user's chosen folder. Use the workspace helpers; never build paths yourself.
 - Return `{ ok: false, error: { code, message } }` with a message a model can act on (say what exists, what to try),
   rather than throwing.
-- Add or update a test in `tests/` (see `tests/local-skills.test.js`, which drives skills through the real HTTP gateway).
+- Add or update a test in `tests/` (see `tests/local-skills.test.js`, which drives tools through the real HTTP gateway).
 
 ## Pull requests
 

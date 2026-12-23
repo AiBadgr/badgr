@@ -68,7 +68,7 @@ afterEach(async () => { await app.close(); for (const s of [ollama, builtin, jar
 const toolMessage = (call) => call.body.messages.find((m) => m.role === 'tool');
 
 describe('R14 explicit Search with a model that does not choose the tool', () => {
-  it('buffered: Badgr runs the search, the model answers from real results, and the skill is reported', async () => {
+  it('buffered: Badgr runs the search, the model answers from real results, and the tool is reported', async () => {
     modelBehaviour = (body, i) => (i === 0 ? { content: 'No search needed.' } : { content: 'Best laptops: see https://laptops.example/best' });
     const j = await (await play()).json();
     expect(j.reply).toContain('laptops.example/best');

@@ -189,13 +189,13 @@ describe('finding and starting a local Ollama', () => {
     const { startLocalOllama, findOllamaBinary } = await import('../src/launch.js');
     const calls = [];
     const spawnImpl = (cmd, args) => { calls.push([cmd, ...args]); return { unref() {}, on() {} }; };
-    expect(startLocalOllama({ platform: 'darwin', exists: (f) => f === '/Applications/Ollama.app', spawnImpl })).toMatchObject({ started: true });
+    expect(startLocalOllama({ platform: 'darwin', exists: (f) => f.replace(/\\/g, '/') === '/Applications/Ollama.app', spawnImpl })).toMatchObject({ started: true });
     expect(calls[0]).toEqual(['open', '-a', 'Ollama']);
-    expect(startLocalOllama({ platform: 'linux', env: { PATH: '/x' }, exists: (f) => f === '/usr/local/bin/ollama', spawnImpl })).toMatchObject({ started: true, via: 'ollama serve' });
-    expect(calls[1]).toEqual(['/usr/local/bin/ollama', 'serve']);
+    expect(startLocalOllama({ platform: 'linux', env: { PATH: '/x' }, exists: (f) => f.replace(/\\/g, '/') === '/usr/local/bin/ollama', spawnImpl })).toMatchObject({ started: true, via: 'ollama serve' });
+    expect(calls[1].map((s) => s.replace(/\\/g, '/'))).toEqual(['/usr/local/bin/ollama', 'serve']);
     expect(startLocalOllama({ platform: 'linux', env: { PATH: '/x' }, exists: () => false, spawnImpl })).toEqual({ started: false });
     expect(calls).toHaveLength(2);
-    expect(findOllamaBinary({ platform: 'darwin', env: { PATH: '' }, exists: (f) => f === '/opt/homebrew/bin/ollama' })).toBe('/opt/homebrew/bin/ollama');
+    expect(findOllamaBinary({ platform: 'darwin', env: { PATH: '' }, exists: (f) => f.replace(/\\/g, '/') === '/opt/homebrew/bin/ollama' }).replace(/\\/g, '/')).toBe('/opt/homebrew/bin/ollama');
   });
 });
 

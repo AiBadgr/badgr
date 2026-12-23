@@ -18,7 +18,7 @@ Requires Node.js 20.10 or newer.
 - **Automatic model setup**: checks your RAM and GPU (Apple silicon, NVIDIA, CPU) and picks a model that fits.
 - **Skills for local models**: web search through a private SearXNG on your machine, a page reader, ask your files (notes, text, code, CSV, PDF), run code in a sandbox, read a SQLite database, total invoices exactly, a calculator with unit conversion, speech to text, text to speech, image understanding, and a usage monitor. Each skill asks for its permissions before it runs.
 - **Private by default**: skills run on your computer, files stay inside the folder you choose, and every request is logged locally.
-- **Optional backup and earning**: send overflow requests to a hosted model, or [earn with your GPU](https://aibadgr.com/supply) by connecting spare hardware to Badgr.
+- **Optional backup and earning**: send overflow requests to a hosted model, or [earn with your GPU](https://aibadgr.com/earn) by connecting spare hardware to Badgr.
 
 ## Quick answers
 

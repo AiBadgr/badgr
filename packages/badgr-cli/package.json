@@ -1,7 +1,7 @@
 {
   "name": "badgr-cli",
-  "version": "1.2.34",
-  "description": "Badgr \u2014 run or serve GPU workloads from one command",
+  "version": "1.2.42",
+  "description": "Badgr — run or serve GPU workloads from one command",
   "type": "module",
   "bin": {
     "badgr": "src/badgr.js"
@@ -35,10 +35,11 @@
   "homepage": "https://aibadgr.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/michaelmanly/badgr-cli.git"
+    "url": "git+https://github.com/AiBadgr/badgr.git",
+    "directory": "packages/badgr-cli"
   },
   "bugs": {
-    "url": "https://github.com/michaelmanly/badgr-cli/issues"
+    "url": "https://github.com/AiBadgr/badgr/issues"
   },
   "keywords": [
     "gpu",

@@ -11,6 +11,7 @@ import { createLocalServer } from '../src/server.js';
 import { OllamaClient } from '../src/ollama.js';
 import { LOCAL_SKILLS } from '../src/builtin/local/skills.js';
 import { emptyGrantsDir } from './helpers/configDir.js';
+import { extensionIsolation } from '../src/extensionHost.js';
 
 function listen(handler) {
   const calls = [];
@@ -215,8 +216,12 @@ describe('2/5. external applications keep their own agent loop', () => {
   });
 });
 
+// The sample extension is loaded in the network-isolated child process, which only Linux can provide; elsewhere the product refuses
+// extensions (extension-isolation.test.js checks that refusal), so this block has nothing to run there.
+const iso = await extensionIsolation();
+// Only the tests that load the sample extension need Linux network isolation; permission, fallback and built-in tests run everywhere.
 describe('4-6. capability permissions and the sample extension', () => {
-  it('a disabled capability cannot run, by direct call or when a model requests it', async () => {
+  it.skipIf(!iso.ok)('a disabled capability cannot run, by direct call or when a model requests it', async () => {
     let r = await gw('/v1/capabilities/web_search/invoke', { arguments: { query: 'x' } });
     expect(r.status).toBe(403);
     expect((await r.json()).error.code).toBe('capability_disabled');
@@ -228,7 +233,7 @@ describe('4-6. capability permissions and the sample extension', () => {
     expect(chatCalls()).toHaveLength(2);
   });
 
-  it('the sample community capability is listed, denied until enabled, then runs', async () => {
+  it.skipIf(!iso.ok)('the sample community capability is listed, denied until enabled, then runs', async () => {
     const list = await (await gw('/v1/capabilities', undefined, 'GET')).json();
     expect(list.data.find((c) => c.id === 'word_count')).toMatchObject({ source: 'extension', enabled: false, permissions: [] });
     expect((await gw('/v1/capabilities/word_count/invoke', { arguments: { text: 'a b' } })).status).toBe(403);
@@ -280,7 +285,7 @@ describe('4-6. capability permissions and the sample extension', () => {
     expect(s.backup.spentThisMonthUsd).toBe(0.2);
   });
 
-  it('rejects malformed invocations and unknown capabilities, and needs a client key', async () => {
+  it.skipIf(!iso.ok)('rejects malformed invocations and unknown capabilities, and needs a client key', async () => {
     await enable('word_count');
     const bad = await gw('/v1/capabilities/word_count/invoke', { arguments: { text: 5 } });
     expect(bad.status).toBe(400);
@@ -290,7 +295,7 @@ describe('4-6. capability permissions and the sample extension', () => {
     expect((await fetch(base + '/v1/capabilities')).status).toBe(401);
   });
 
-  it('a model sending malformed tool JSON repeatedly is stopped after bounded rounds', async () => {
+  it.skipIf(!iso.ok)('a model sending malformed tool JSON repeatedly is stopped after bounded rounds', async () => {
     await enable('word_count');
     ollamaScript = () => [200, msg('', toolCall('word_count', '{not json'))];
     const j = await (await chat(base1, CAPS)).json();
@@ -320,7 +325,7 @@ describe('7-10. backup model', () => {
 
   it('a stuck tool loop also escalates, and the backup keeps the gathered messages', async () => {
     await configureBackup();
-    await enable('word_count');
+    await enable('web_search');
     ollamaScript = () => [200, msg('', toolCall('no_such_tool', {}))];
     const j = await (await chat(base1, CAPS)).json();
     expect(j.badgr.fallback).toMatchObject({ used: true, reason: 'tool_validation_failed' });
@@ -330,7 +335,7 @@ describe('7-10. backup model', () => {
   it('8. nothing leaves the computer when fallback is off, not approved, not fully set up, or the request opts out', async () => {
     ollamaScript = () => [500, { error: 'boom' }];
     expect((await chat(base1)).status).toBe(500); // plain pass-through of Ollama's answer
-    await enable('word_count');
+    await enable('web_search');
     let r = await chat(base1, CAPS); // managed path, fallback off
     expect(r.status).toBe(502);
     expect((await r.json()).error.badgr.fallback.reason).toBe('disabled');
@@ -429,7 +434,7 @@ describe('7-10. backup model', () => {
     const all = JSON.stringify(await (await mgmt('/api/settings')).json());
     expect(all).not.toContain('sk-test');
     expect(JSON.parse(all).backup).toMatchObject({ keySet: true, ready: true, missing: [] });
-    expect(fs.statSync(path.join(dir, 'backup-key.json')).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(fs.statSync(path.join(dir, 'backup-key.json')).mode & 0o777).toBe(0o600);   // Windows has ACLs, not mode bits
   });
 });
 

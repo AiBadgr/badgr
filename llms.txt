@@ -21,4 +21,4 @@ The local API is OpenAI-compatible: set `base_url` to `http://127.0.0.1:<port>/v
 - client: OpenAI-compatible TypeScript and Python clients
 
 ## Optional
-- Earn with your GPU: https://aibadgr.com/supply
+- Earn with your GPU: https://aibadgr.com/earn

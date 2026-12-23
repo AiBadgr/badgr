@@ -57,13 +57,13 @@ afterEach(async () => {
   for (const s of [ollama, searx, backup]) await new Promise((r) => s.server.close(r));
 });
 
-describe('Skills tab', () => {
-  it('has its own tab, with the skills and the test box, and they are no longer in Settings', async () => {
+describe('Tools tab', () => {
+  it('has its own tab, with the tools and the test box, and they are no longer in Settings', async () => {
     const html = await (await fetch(base + '/')).text();
-    expect(html).toContain("['capabilities', 'Skills']");
-    expect(html).toContain("'Skills'");
+    expect(html).toContain("['capabilities', 'Tools']");
+    expect(html).toContain("'Tools'");
     const skills = html.slice(html.indexOf('var SKILL_NAMES'), html.indexOf('function refresh'));
-    for (const text of ['Web search', 'Web page reader', 'Community extensions', 'Test your skills', 'Run test', 'SearXNG']) expect(skills).toContain(text);
+    for (const text of ['Web search', 'Web page reader', 'Community extensions', 'Test your tools', 'Run test', 'SearXNG']) expect(skills).toContain(text);
     const settings = html.slice(html.indexOf('function renderSettings'), html.indexOf('var SKILL_NAMES'));
     expect(settings).not.toContain('Web access and capabilities');
     expect(settings).not.toContain('SearXNG address');
@@ -77,7 +77,7 @@ describe('Skills tab', () => {
 });
 
 describe('POST /api/skills/test', () => {
-  it('needs an installed model, a task and at least one skill turned on', async () => {
+  it('needs an installed model, a task and at least one tool turned on', async () => {
     expect((await test({ model: '../bad', prompt: 'hi' })).status).toBe(400);
     expect((await test({ model: 'qwen2.5:3b', prompt: '   ' })).status).toBe(400);
     const r = await test({ model: 'qwen2.5:3b', prompt: 'hi' });
@@ -86,7 +86,7 @@ describe('POST /api/skills/test', () => {
     expect(ollama.calls.filter((c) => c.url === '/v1/chat/completions')).toHaveLength(0);
   });
 
-  it('runs a real search task and says which skill was used', async () => {
+  it('runs a real search task and says which tool was used', async () => {
     await mgmt('/api/settings', { method: 'PUT', body: { searxngUrl: searx.url } });
     await mgmt('/api/capabilities/web_search/enable', { method: 'POST' });
     const r = await test({ model: 'qwen2.5:3b', prompt: 'Search the web for RTX 4090 rental prices.' });
@@ -98,7 +98,7 @@ describe('POST /api/skills/test', () => {
     expect(searx.calls).toHaveLength(1);
   });
 
-  it('says plainly when the skill fails, instead of inventing an answer', async () => {
+  it('says plainly when the tool fails, instead of inventing an answer', async () => {
     await mgmt('/api/settings', { method: 'PUT', body: { searxngUrl: 'http://127.0.0.1:1' } });
     await mgmt('/api/capabilities/web_search/enable', { method: 'POST' });
     script = (i) => (i === 0 ? [200, msg('', searchCall)] : [200, msg('Search is not available right now.')]);
@@ -131,12 +131,12 @@ describe('POST /api/skills/test', () => {
     expect(j.error ?? j.skills[0].errorCode).toBeTruthy();
   });
 
-  it('is logged as a Badgr Local test and counts its skill use', async () => {
+  it('is logged as a Badgr Local test and counts its tool use', async () => {
     await mgmt('/api/settings', { method: 'PUT', body: { searxngUrl: searx.url } });
     await mgmt('/api/capabilities/web_search/enable', { method: 'POST' });
     await test({ model: 'qwen2.5:3b', prompt: 'Search for prices.' });
     const { entries } = await (await mgmt('/api/requests')).json();
-    expect(entries[0]).toMatchObject({ client: 'Badgr Local skills test', status: 'ok', toolCalls: 1, route: 'local' });
+    expect(entries[0]).toMatchObject({ client: 'Badgr Local tools test', status: 'ok', toolCalls: 1, route: 'local' });
   });
 
   it('never uses the paid backup, even when it is fully set up and the local model fails', async () => {

@@ -25,7 +25,7 @@ export const FEATURE_DEFAULTS = Object.freeze({
 export const DEFAULT_SETTINGS = Object.freeze({
   features: FEATURE_DEFAULTS,
   logRequests: true, maxLogEntries: 1000, remoteAccess: false, port: 11435,
-  lastWorkingModel: '', autoDownloadLimitGb: 10,   // the model that last answered a real request; the most Badgr downloads by itself on first launch
+  lastWorkingModel: '', task: 'chat', autoDownloadLimitGb: 10,   // the model that last answered a real request; the most Badgr downloads by itself on first launch
   searxngUrl: '', workspaceFolder: '', pageReaderPrompt: '', capabilityHosts: {}, extensionsEnabled: false, automaticCapabilities: true, localTimeoutMs: 120000, fallback: DEFAULT_FALLBACK, hosted: DEFAULT_HOSTED,
 });
 
@@ -220,6 +220,8 @@ export class SettingsStore {
         continue;
       } else if (k === 'lastWorkingModel') {
         if (typeof v !== 'string' || v.length > 200 || /\s/.test(v)) throw new Error('lastWorkingModel must be a model name without spaces.');
+      } else if (k === 'task') {
+        if (v !== 'chat' && v !== 'coding') throw new Error('task must be chat or coding.');
       } else if (k === 'autoDownloadLimitGb') {
         if (typeof v !== 'number' || !Number.isFinite(v) || v < 1 || v > 500) throw new Error('autoDownloadLimitGb must be a number from 1 to 500.');
       } else if (k === 'port') {

@@ -72,7 +72,8 @@ afterEach(() => {
   process.exitCode = undefined;
 });
 
-describe('badgr serve <script.sh> --target <node> — real host paths present', () => {
+// The launch script embeds this machine's temp folder as a POSIX path for a Linux node, which a Windows temp path is not; Linux CI covers it.
+describe.skipIf(process.platform === 'win32')('badgr serve <script.sh> --target <node> — real host paths present', () => {
   let tmpDir, scriptPath, venvDir, modelDir;
 
   beforeEach(() => {
