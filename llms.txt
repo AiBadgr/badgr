@@ -2,7 +2,7 @@
 
 > Badgr Local is a free, open-source (Apache-2.0) local AI app. It runs open models on your own computer behind an OpenAI-compatible API, with a private control panel and built-in skills (web search, page reading, file questions, code execution, calculator, SQLite queries, speech, image understanding). No account needed.
 
-Install: `npm install -g badgr-cli`, then `badgr local` (automatic setup) or `badgr launch <model>`. Requires Node.js 20.10+. Uses Ollama if present, otherwise built-in llama.cpp.
+Install: `npm install -g badgr-cli`, then `badgr local` (automatic setup) or `badgr launch <model>`. Run `badgr bench` to test models on your computer and get the best one with a shareable result card (nothing is uploaded). Requires Node.js 20.10+. Uses Ollama if present, otherwise built-in llama.cpp.
 
 The local API is OpenAI-compatible: set `base_url` to `http://127.0.0.1:<port>/v1` and use a key created in the control panel. Works with Open WebUI, OpenClaw, OpenAI SDKs, LangChain, Continue and Cline.
 
