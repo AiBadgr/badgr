@@ -21,9 +21,12 @@ docker inspect --format '{{.Config.Image}}' <container>
 docker logs <container>
 docker stop <container>
 docker restart <container>
-docker rm -f $(docker ps -aq --filter "name=badgr-connect_")
-docker rmi <image>
-docker volume rm badgr-supplier-models
+```
+
+To remove everything (container, image, model cache, supplier token and this device's registration), from `badgr-cli` 1.2.56:
+
+```bash
+badgr connect supply --remove
 ```
 
 ## Verify the installed code
