@@ -6,14 +6,16 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runBenchmark, rankResults, recommendations, taskScore, report, listConfigurations, freePreviousModels, benchPlan, modelMinutes, targetMinutes, finalistsFor, estimateMinutes, BENCH_CONTEXT } from '../src/benchmark.js';
+import { runBenchmark, rankResults, recommendations, taskScore, report, listConfigurations, freePreviousModels, correctPerMinute, describe as describeRow, benchPlan, modelMinutes, targetMinutes, finalistsFor, estimateMinutes, BENCH_CONTEXT } from '../src/benchmark.js';
 import { fakeHub, entry } from './helpers/fake-hub.js';
 import { SUBSET, EVALS, itemsOf, createScorer } from '../src/eval/evals.js';
 import { createPyodideRuntime } from '../src/builtin/local/pyodideRuntime.js';
-import { parseArgs, parseChoice, chooser, sizeMenu } from '../src/benchmarkCli.js';
+import { parseArgs, parseChoice, chooser, confirmer } from '../src/benchmarkCli.js';
 import { LlamaCppRuntime } from '../src/llamacpp.js';
+import { fileURLToPath } from 'node:url';
+import { spawnFake } from './helpers/platform.js';
 
-const FAKE_BIN = new URL('./helpers/fake-llama-server.mjs', import.meta.url).pathname;
+const FAKE_BIN = fileURLToPath(new URL('./helpers/fake-llama-server.mjs', import.meta.url));
 const machine = { platform: 'linux', arch: 'x64', cpu: { model: 'cpu', cores: 16 }, memory: { totalBytes: 32e9, freeBytes: 20e9, availableBytes: 20e9 }, gpus: [], accelerator: 'none' };
 const noPython = { available: async () => ({ ok: false, reason: 'No sandbox here.' }) };
 const havePython = { available: async () => ({ ok: true }) };
@@ -46,7 +48,7 @@ const run = (o = {}) => runBenchmark({ configDir: dir, llama, detect: async () =
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'badgr-bench-'));
-  llama = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, startTimeoutMs: 8000 });
+  llama = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, spawnImpl: spawnFake, startTimeoutMs: 8000 });
 });
 afterEach(async () => { await llama.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
 
@@ -66,7 +68,7 @@ describe('success', () => {
     expect(out.results.find((r) => r.model === 'thinker')).toMatchObject({ tokensPerSecond: 9, firstResponseMs: 100, peakRamBytes: 123456, peakVramBytes: null, contextTokens: BENCH_CONTEXT, suggestedContext: 16384 });
     expect(llama.child).toBeNull();
     const card = fs.readFileSync(out.files.card, 'utf8');
-    for (const t of ['LOCAL LLM SHOWDOWN', '🏆 CODING', '🏆 REASONING', '🏆 GENERAL', '🏆 FASTEST', '10/10', '18/20', 'Peak memory', 'context 4096 (16384 also loads)', 'QUICK-1', '3 models tested · 2 fully', 'SCREENED ONLY', '>weak<', 'CAN YOUR SETUP BEAT MINE?', 'badgr benchmark', 'Earn with Badgr', 'aibadgr.com/earn']) expect(card).toContain(t);
+    for (const t of ['LOCAL LLM SHOWDOWN', '🏆 CODING', '🏆 REASONING', '🏆 GENERAL', '🏆 FASTEST', '10/10', '18/20', 'Peak memory', 'context 4096 (16384 also loads)', 'QUICK-1', '3 models tested · 2 fully', 'SCREENED ONLY', '>weak<', 'CAN YOUR SETUP BEAT MINE?', 'npm install -g badgr-cli &amp;&amp; badgr bench', 'Earn with Badgr', 'aibadgr.com/earn']) expect(card).toContain(t);
     expect(fs.readFileSync(out.files.page, 'utf8')).toContain('Save as PNG');
     expect(report(out)).toMatch(/Not ranked \(incomplete\):[\s\S]*weak[\s\S]*Coding \(basic check\): coder[\s\S]*benchmark subsets with official scoring methods/);
   }, 60000);
@@ -212,6 +214,24 @@ describe('a model that cannot be unloaded', () => {
   }, 30000);
 });
 
+describe('correct answers per minute', () => {
+  it('counts right answers over the time every scored answer took', async () => {
+    install('thinker');
+    const out = await run({ ...fakes({ thinker: { gsm8k: 10, mmlu: 9, ifeval: 9, coding: 1, tps: 9 } }), runtimeVersion: async () => 'b1234' });
+    // 28 right out of 30 answers of 1.1 s each
+    expect(out.results[0]).toMatchObject({ status: 'complete', correctPerMinute: 50.9, runtimeVersion: 'b1234', modelDigest: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(describeRow(out.results[0])).toContain('50.9 correct answers/min');
+    expect(JSON.parse(fs.readFileSync(out.files.results, 'utf8')).results[0]).toMatchObject({ correctPerMinute: 50.9, runtimeVersion: 'b1234' });
+  }, 30000);
+  it('uses the whole request time, and is unknown when any answer has none', () => {
+    const scores = { a: true, b: false };
+    expect(correctPerMinute({ scores, answers: { a: { totalMs: 20000, ttftMs: 1, decodeMs: 1 }, b: { totalMs: 10000 } } })).toBe(2);
+    expect(correctPerMinute({ scores, answers: { a: { totalMs: 20000 }, b: { ttftMs: null, decodeMs: 0 } } })).toBeNull();
+    expect(correctPerMinute({ scores: {}, answers: {} })).toBeNull();
+    expect(describeRow({ status: 'screened', correctPerMinute: 9, evals: {} })).not.toContain('correct answers/min');
+  });
+});
+
 describe('cache identity', () => {
   const models = { m: { gsm8k: 5, mmlu: 5, ifeval: 5, coding: 2, tps: 5 } };
   const again = async (o = {}) => { const asked = []; await run({ ...fakes(models, { asked }), ...o }); return asked.length; };
@@ -289,24 +309,41 @@ describe('comparison size', () => {
     expect(list.map((c) => c.installed)).toEqual([true, true, true]);
     expect(said.join()).toMatch(/1 more installed model is not in this run.*--max 4/);
   });
-  it('the menu gives a preset size or a chosen list', async () => {
+  it('--select gives a chosen list', async () => {
     const answers = (...a) => async () => a.shift() ?? null;
-    expect(await sizeMenu(answers(''), () => {})()).toEqual({ max: 3 });
-    expect(await sizeMenu(answers('2'), () => {})()).toEqual({ max: 10 });
     const configs = [{ model: 'a', installed: true }, { model: 'b', installed: false, sizeBytes: GB }, { model: 'c', installed: true }];
-    const custom = await sizeMenu(answers('4', '9', '3, 1'), () => {})();
-    expect((await custom.choose(configs)).map((c) => c.model)).toEqual(['c', 'a']);
+    expect((await chooser(answers('9', '3, 1'), () => {})(configs)).map((c) => c.model)).toEqual(['c', 'a']);
     expect(await chooser(async () => null, () => {})(configs)).toEqual([]);
     expect(parseChoice('2 2', 3)).toEqual([1]);
     expect(parseChoice('0', 3)).toBeNull();
   });
-  it('a run shows the time and size before asking, and ends by offering a bigger comparison', async () => {
+  it('Enter continues the plan; no answer is always a no', async () => {
+    const ask = (a) => confirmer(async () => a);
+    expect(await ask('')('Continue?', { defaultYes: true })).toBe(true);
+    expect(await ask('n')('Continue?', { defaultYes: true })).toBe(false);
+    expect(await ask(null)('Continue?', { defaultYes: true })).toBe(false);
+    expect(await ask('')('Download the runtime?')).toBe(false);
+  });
+  it('shows the benchmark plan before asking; declining downloads nothing', async () => {
+    install('mine');
     const said = [];
     const out = await run({ ...fakes({}), download: true, fetchImpl: fakeHub(many), say: (l) => said.push(l), confirm: async (q) => { said.push(q); return false; } });
-    expect(said.join('\n')).toMatch(/3 models to screen, the best 2 to be fully tested\. Estimated \d+ min on this CPU, plus downloads[\s\S]*Download these 3 .*in total/);
-    expect(report(out)).toContain('badgr bench --max 20');
+    expect(said.join('\n')).toMatch(/Benchmark plan\n {2}Models to test +3\n {2}Fully tested +the best 2.*\n {2}Already installed +1\n {2}New downloads +2\n {2}Total download .*\n {2}Disk needed .*\n {2}Estimated duration +\d+ min[\s\S]*Continue\?/);
+    expect(out.results.filter((r) => r.reason === 'Download not approved.')).toHaveLength(2);
+    expect(report(out)).toContain('badgr bench --max 5');
     expect(estimateMinutes(machine, [{ sizeBytes: null }])).toBeNull();
-    expect(said.join('\n')).not.toMatch(/Also compare/);
+    expect(fs.readdirSync(path.join(dir, 'models', 'm'))).toHaveLength(2);
+  });
+  it('only takes downloads that fit on the disk together, and never asks for a choice that does not', async () => {
+    const tight = { ...machine, disk: { freeBytes: 2 * GB + 1.5 * 0.57 * GB } };
+    const said = [];
+    expect(await listConfigurations({ llama, machine: tight, fetchImpl: fakeHub(many), say: (l) => said.push(l) })).toHaveLength(1);
+    expect(said.join()).toMatch(/2 models were left out: not enough disk space/);
+    let asked = 0;
+    const out = await run({ ...fakes({}), detect: async () => tight, download: true, fetchImpl: fakeHub(many), say: (l) => said.push(l), choose: async (c) => c.slice(0, 3), confirm: async () => { asked += 1; return true; } });
+    expect(said.join('\n')).toMatch(/Not enough disk space, so nothing will be downloaded/);
+    expect(asked).toBe(0);
+    expect(out.results.every((r) => r.status === 'skipped')).toBe(true);
   });
 });
 
@@ -353,4 +390,18 @@ describe('scoring parity with the official harness', () => {
       }
     } finally { fs.rmSync(rtDir, { recursive: true, force: true }); }
   }, 180000);
+});
+
+describe('comparing another quantisation', () => {
+  const name = 'hf.co/acme/m-GGUF:Q4_K_M';
+  it('is offered in an ordinary run of one model, and nothing is downloaded when refused', async () => {
+    const d = path.join(dir, 'models', 'm'); fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'q4.gguf'), Buffer.alloc(1000));
+    fs.writeFileSync(path.join(d, 'q4.json'), JSON.stringify({ name, file: 'q4.gguf', quant: 'Q4_K_M', sizeBytes: 1000 }));
+    const asked = [];
+    const hub = fakeHub([{ ...entry('acme/m-GGUF', 1), files: [['m-Q4_K_M.gguf', 1000], ['m-Q8_0.gguf', 2000]] }]);
+    const out = await run({ ...fakes({ [name]: { gsm8k: 9, mmlu: 9, ifeval: 9, coding: 3, tps: 5 } }), max: 1, download: true, fetchImpl: hub, confirm: async (q) => { asked.push(q); return false; } });
+    expect(asked.some((q) => /Also compare hf\.co\/acme\/m-GGUF:Q8_0/.test(q))).toBe(true);
+    expect(out.results.map((r) => r.model)).toEqual([name]);
+  }, 30000);
 });

@@ -94,7 +94,7 @@ it('different families are preferred over a second model of the same one', async
 });
 
 it('a very small computer still gets the asked number of tiny models, past larger popular ones', async () => {
-  const small = { ...cpu, memory: { totalBytes: 4 * G, availableBytes: 2.5 * G } };
+  const small = { ...cpu, memory: { totalBytes: 4 * G, availableBytes: 2 * G } };
   const big = Array.from({ length: 30 }, (_, i) => entry(`big/g${i}-1.6B-GGUF`, 1.6, { likes: 900 }));
   const tiny = ['alpha', 'beta', 'gamma'].map((n) => entry(`t/${n}-0.5B-GGUF`, 0.5, { likes: 1 }));
   const { models } = await discoverModels({ machine: small, count: 3, fetchImpl: fakeHub([...big, ...tiny]), now });
@@ -132,4 +132,39 @@ it('architecture support is read from the llama.cpp library beside the binary, a
   const supports = runtimeSupports(bin, { platform: 'linux' });
   expect([supports('qwen9'), supports('other')]).toEqual([true, false]);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('duplicates and families', () => {
+  it('one entry however a model is re-uploaded, and a fine-tune tagged with its parent stays its own model', () => {
+    const tag = (base) => ({ tags: ['gguf', 'conversational', `base_model:quantized:${base}`] });
+    const groups = groupModels([
+      entry('tune/Qwen9-7B-Distilled-GGUF', 7, tag('Qwen/Qwen9-7B')),
+      entry('quant/Qwen9-7B-Distilled-i1-GGUF', 7, tag('tune/Qwen9-7B-Distilled')),
+      entry('quant/Qwen_Qwen9-7B-GGUF', 7, tag('Qwen/Qwen9-7B')),
+      entry('unsloth/Qwen9-7B-GGUF', 7, tag('Qwen/Qwen9-7B')),
+    ]);
+    expect(groups.map((g) => [g.base, g.repos.length])).toEqual([['Qwen/Qwen9-7B', 2], ['tune/Qwen9-7B-Distilled', 2]]);
+  });
+  it('offers at most two of one architecture family while others exist, whatever the names', async () => {
+    const tune = (id, architecture, likes) => entry(id, 1, { likes, gguf: { total: 1e9, architecture } });   // different architectures, so none is a copy of another
+    const hub = fakeHub([
+      tune('a/Alpha-1B-GGUF', 'qwen3', 900), tune('b/Bravo-1B-GGUF', 'qwen35', 800), tune('c/Charlie-1B-GGUF', 'qwen2', 700),
+      tune('d/Delta-1B-GGUF', 'qwen3moe', 600), tune('e/Echo-1B-GGUF', 'gemma3', 5), tune('f/Foxtrot-1B-GGUF', 'granite', 4),
+    ]);
+    const { models } = await discoverModels({ machine: cpu, count: 4, fetchImpl: hub });
+    expect(models.map((m) => m.name).filter((n) => /Echo|Foxtrot/.test(n))).toHaveLength(2);
+    expect(models).toHaveLength(4);
+  });
+  it('still offers three when only one family exists', async () => {
+    const hub = fakeHub(['a', 'b', 'c', 'd'].map((x) => entry(`${x}/${x}-1B-GGUF`, 1, { gguf: { total: 1e9, architecture: 'qwen3' } })));
+    expect((await discoverModels({ machine: cpu, count: 3, fetchImpl: hub })).models).toHaveLength(3);
+  });
+  it('measures one of several same-sized retrains of one network, and prefers models big enough to be useful', async () => {
+    const q = (id, billions) => entry(id, billions, { gguf: { total: billions * 1e9, architecture: 'qwen3' } });
+    const hub = fakeHub([q('a/one-2B-GGUF', 2), q('b/renamed-2B-GGUF', 2), q('c/other-2B-GGUF', 2), entry('d/toy-0.4B-GGUF', 0.4), entry('e/gem-3B-GGUF', 3, { gguf: { total: 3e9, architecture: 'gemma3' } }), entry('f/rock-2B-GGUF', 2, { gguf: { total: 2e9, architecture: 'granite' } })]);
+    const names = (await discoverModels({ machine: cpu, count: 3, fetchImpl: hub })).models.map((m) => m.name);
+    expect(names.filter((n) => /one|renamed|other/.test(n))).toHaveLength(1);
+    expect(names.join()).not.toMatch(/toy/);
+    expect(names).toHaveLength(3);
+  });
 });

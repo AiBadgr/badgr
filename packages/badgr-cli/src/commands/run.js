@@ -58,7 +58,12 @@ export function parseRunArgs(args) {
   while (i < flagArgs.length) {
     if (flagArgs[i] === '--gpu')            { flags.gpu = flagArgs[++i]; i++; continue; }
     if (flagArgs[i] === '--gpu-strict')     { flags.gpuStrict = true; i++; continue; }   // exactly the named GPU; without it --gpu is a preference
-    if (flagArgs[i] === '--target')         { flags.target = flagArgs[++i]; i++; continue; }
+    if (flagArgs[i] === '--target' || flagArgs[i].startsWith('--target=')) {
+      // A target with no name must fail, never fall back to cloud.
+      const inline = flagArgs[i].startsWith('--target=');
+      const name = inline ? flagArgs[i].slice(9) : (flagArgs[i + 1]?.startsWith('-') ? '' : flagArgs[i + 1]);
+      flags.target = name || '(no name given)'; i += !inline && name ? 2 : 1; continue;
+    }
     if (flagArgs[i] === '--image')          { flags.image = flagArgs[++i]; i++; continue; }
     if (flagArgs[i] === '--count')          { flags.count = parseInt(flagArgs[++i], 10); i++; continue; }
     if (flagArgs[i] === '--region')         { flags.region = flagArgs[++i]; i++; continue; }

@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { OllamaError, estimateMemoryBytes } from './ollama.js';
 import { listHfVariants, parseHfRef, HF_PREFIX, HfError } from './hfModels.js';
+import { runtimeBackend, markGpuFailed, clearGpuFailed } from './llamaBinary.js';
 import { gb } from './units.js';
 
 export const RUNTIME_NAME = 'llama.cpp';
@@ -45,8 +46,9 @@ export class LlamaCppRuntime {
    * @param spawnImpl    child_process.spawn, replaceable in tests
    * @param fetchImpl    fetch, replaceable in tests (Hugging Face listing and download)
    */
-  constructor({ dir, binary, spawnImpl = spawn, fetchImpl = globalThis.fetch, startTimeoutMs = START_TIMEOUT_MS }) {
-    Object.assign(this, { dir, binary, spawnImpl, fetch: fetchImpl, startTimeoutMs });
+  constructor({ dir, binary, spawnImpl = spawn, fetchImpl = globalThis.fetch, startTimeoutMs = START_TIMEOUT_MS, backend = runtimeBackend }) {
+    Object.assign(this, { dir, binary, spawnImpl, fetch: fetchImpl, startTimeoutMs, backend });
+    this.gpuCrashes = 0;
     this.modelsDir = path.join(dir, 'models');
     this.runtime = RUNTIME_NAME;
     this.child = null;
@@ -105,12 +107,24 @@ export class LlamaCppRuntime {
   async loadedModels() {
     if (!this.current?.ready || !this.child || this.child.exitCode !== null) return [];   // only once llama-server answers its health check, never merely because the process exists
     const m = await this.#find(this.current.name);
-    return [{ name: this.current.name, sizeBytes: m?.sizeBytes ?? null, sizeVramBytes: null, expiresAt: null, contextLength: this.current.contextTokens ?? null }];
+    return [{ name: this.current.name, sizeBytes: m?.sizeBytes ?? null, sizeVramBytes: null, expiresAt: null, contextLength: this.current.contextTokens ?? null, backend: this.current.backend }];
   }
 
   // ---- lifecycle ------------------------------------------------------------------------------------------------------
 
+  /** The memory guard's stop: the reason stays visible, and starting a model again is refused for a short while. */
+  async stopForMemory(message, cooldownMs) {
+    this.memoryHold = { message, until: Date.now() + cooldownMs };
+    await this.stop();
+    this.lastError = message;
+  }
+
   async stop() {
+    this.stops = (this.stops ?? 0) + 1;   // a load that is still preparing must not start after this
+    await this.#kill();
+  }
+
+  async #kill() {
     const child = this.child;
     this.child = null; this.current = null;
     if (!child || child.exitCode !== null) return;
@@ -133,48 +147,80 @@ export class LlamaCppRuntime {
     return this.starting;
   }
 
-  async #load(name, force = false) {
+  async #load(name, force = false, failedGpus = []) {
     if (this.current && sameName(this.current.name, name) && this.child?.exitCode === null) return { ok: true };
+    if (!force && this.memoryHold && Date.now() < this.memoryHold.until) throw new OllamaError('too_large', this.memoryHold.message);
+    const stops = this.stops ?? 0;
+    const held = this.memoryHold;
+    const cancelled = () => { if ((this.stops ?? 0) !== stops) throw new OllamaError('cancelled', this.memoryHold !== held ? this.memoryHold.message : `${name} was stopped before it started.`); };
     const model = await this.#find(name);
     if (!model) throw new OllamaError('not_found', `${name} is not downloaded.`, 404);
     let contextTokens = CONTEXT_TOKENS;
+    let extra = [];
+    let tuned = { kvCache: 'f16', gpuLayers: null, batchSize: null, cpuMoe: false };
     if (this.planner) {
       const plan = await this.planner(model);
       contextTokens = plan.contextTokens ?? CONTEXT_TOKENS;
+      // Tested settings from a benchmark. A quantised KV cache needs flash attention.
+      if (plan.kvCache && plan.kvCache !== 'f16') extra.push('-fa', 'on', '-ctk', plan.kvCache, '-ctv', plan.kvCache);
+      if (Number.isInteger(plan.gpuLayers)) extra.push('-ngl', String(plan.gpuLayers));
+      if (Number.isInteger(plan.batchSize)) extra.push('-b', String(Math.max(2048, plan.batchSize)), '-ub', String(plan.batchSize));
+      if (plan.cpuMoe) extra.push('--cpu-moe');
+      tuned = { kvCache: plan.kvCache ?? 'f16', gpuLayers: plan.gpuLayers ?? null, batchSize: plan.batchSize ?? null, cpuMoe: Boolean(plan.cpuMoe) };
       if (plan.fit === 'too_large' && !force) {
         throw new OllamaError('too_large', `${model.name} needs about ${gb(plan.estimatedBytes)} of memory and only ${gb(plan.budget.bytes)} is free right now, so it was not started. Close other apps or choose a smaller model.`);
       }
     }
     const bin = this.binary();
     if (!bin) throw new OllamaError('runtime_missing', 'llama-server was not found. Install llama.cpp (for example "brew install llama.cpp") or set BADGR_LLAMA_SERVER to its path.');
-    await this.stop();
+    const gpu = await this.backend(bin);
+    if (gpu.args.includes('none')) { const at = extra.indexOf('-ngl'); if (at >= 0) extra.splice(at, 2); }   // no layer offload after a GPU failure
+    extra.push(...gpu.args);
+    cancelled();
+    await this.#kill();
     const port = await freePort();
     const key = crypto.randomBytes(24).toString('hex');
+    cancelled();
     // --jinja turns on the model's chat template (needed for tool calls). No --tools: llama.cpp's own agent tools stay off.
     // -np 1: one request at a time, so the whole context belongs to it and no memory is spent on idle slots.
     // -c bounds the context: without it llama-server reserves the model's full training window (262144 tokens for Qwen3-2507), whose
     // KV cache alone is tens of GB, and the process is killed for lack of memory while loading.
-    const args = ['-m', model.file, '--host', '127.0.0.1', '--port', String(port), '--api-key', key, '--jinja', '-c', String(contextTokens), '-np', '1', '--alias', name];
+    const args = ['-m', model.file, '--host', '127.0.0.1', '--port', String(port), '--api-key', key, '--jinja', '-c', String(contextTokens), '-np', '1', '--alias', name, '--metrics', ...extra];
     let stderr = '';
     const child = this.spawnImpl(bin, args, { stdio: ['ignore', 'ignore', 'pipe'], env: process.env });
     child.stderr?.on('data', (c) => { stderr = (stderr + c).slice(-600); });
     let exited = false;
-    child.once('exit', (code) => { exited = true; if (this.child === child) { this.lastError = `llama-server stopped unexpectedly (exit ${code}). ${stderr.trim().split('\n').pop() ?? ''}`.trim(); this.child = null; this.current = null; } });
+    child.once('exit', (code) => { exited = true; if (this.child === child) { if (this.current?.ready && gpu.kind === 'gpu' && (this.gpuCrashes += 1) >= 2) markGpuFailed(bin, `llama-server stopped twice on ${gpu.backend}.`); this.lastError = `llama-server stopped unexpectedly (exit ${code}). ${stderr.trim().split('\n').pop() ?? ''}`.trim(); this.child = null; this.current = null; } });
     child.once('error', (e) => { exited = true; this.lastError = `llama-server could not start: ${e.code ?? e.message}`; });
     this.child = child;
     if (!this.exitHook) { this.exitHook = () => { try { this.child?.kill('SIGKILL'); } catch { /* already gone */ } }; process.once('exit', this.exitHook); }   // never outlive this process, whatever ends it
-    this.current = { name: model.name, file: model.file, port, key, startedAt: Date.now(), contextTokens };
+    this.current = { name: model.name, file: model.file, port, key, startedAt: Date.now(), contextTokens, tuned, backend: gpu.backend };
+    const failure = await this.#waitUntilReady(() => exited, cancelled);
+    if (!failure) return { ok: true };
+    // A GPU that cannot start the model: try the next runtime, then the CPU, planning memory again for where it will now run.
+    cancelled();
+    if (gpu.kind !== 'gpu' || failedGpus.length >= 2) throw failure;
+    markGpuFailed(bin, `${gpu.backend}: ${failure.message}`);
+    try { return await this.#load(name, force, [...failedGpus, bin]); } catch (e) {
+      clearGpuFailed(bin);   // it does not start on the CPU either, so the GPU was not the problem
+      throw e.code === 'cancelled' ? e : failure;
+    }
+  }
+
+  /** null once llama-server answers its health check, else the error to report. */
+  async #waitUntilReady(exited, cancelled) {
     const until = Date.now() + this.startTimeoutMs;
     while (Date.now() < until) {
-      if (exited) { const why = this.lastError ?? 'llama-server exited while starting.'; this.current = null; throw new OllamaError('runtime_failed', why); }
+      if (exited()) { const why = this.lastError ?? 'llama-server exited while starting.'; this.current = null; return new OllamaError('runtime_failed', why); }
+      cancelled();
       try {
         const r = await fetch(`${this.baseUrl}/health`, { headers: this.authHeaders, signal: AbortSignal.timeout(2000) });
-        if (r.ok) { this.lastError = null; this.current.ready = true; return { ok: true }; }
+        if (r.ok) { this.lastError = null; this.current.ready = true; return null; }
       } catch { /* not listening yet */ }
       await new Promise((r) => setTimeout(r, 150));
     }
-    await this.stop();
-    throw new OllamaError('timeout', 'llama-server did not become ready in time.');
+    await this.#kill();
+    return new OllamaError('timeout', 'llama-server did not become ready in time.');
   }
 
   unload() { return this.stop().then(() => ({ ok: true })); }
@@ -273,6 +319,19 @@ export class LlamaCppRuntime {
   }
 
   // ---- the few Ollama-shaped calls the rest of Badgr Local makes ---------------------------------------------------------
+
+  /** What the running llama-server reports about itself; null when no model is running. Speeds are averages since it started. */
+  async stats() {
+    const running = (await this.loadedModels().catch(() => []))[0];
+    if (!running) return null;
+    const get = (p) => fetch(`${this.baseUrl}${p}`, { headers: this.authHeaders, signal: AbortSignal.timeout(2000) }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
+    const [metrics, slots] = await Promise.all([get('/metrics'), get('/slots')]);
+    const total = (name) => Number(new RegExp(`^llamacpp:${name} ([0-9.e+-]+)`, 'm').exec(metrics)?.[1] ?? 0);
+    // From the running totals: llama.cpp's ready-made rates start again every time they are read.
+    const rate = (tokens, seconds) => (total(tokens) > 0 && total(seconds) > 0 ? Math.round((total(tokens) / total(seconds)) * 10) / 10 : null);
+    let slot = null; try { slot = JSON.parse(slots)[0]; } catch { /* not reported */ }
+    return { model: running.name, backend: this.current?.backend ?? null, settings: this.current?.tuned ?? null, contextLength: slot?.n_ctx ?? running.contextLength ?? null, contextUsed: slot?.n_prompt_tokens ?? null, generationTokensPerSecond: rate('tokens_predicted_total', 'tokens_predicted_seconds_total'), promptTokensPerSecond: rate('prompt_tokens_total', 'prompt_seconds_total') };
+  }
 
   async request(path_, { method = 'GET', body, timeoutMs = 10000 } = {}) {
     if (path_ === '/v1/models') {

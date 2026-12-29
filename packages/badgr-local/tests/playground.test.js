@@ -61,15 +61,15 @@ afterEach(async () => {
 
 
 describe('Playground tab', () => {
-  it('is the Chat tab: automatic tools with no Search or Research toggles, the metrics line and the local footer, and it does not auto-refresh while typing', async () => {
+  it('is the main part of AI API: automatic tools with no Search or Research toggles, the metrics line, and it does not auto-refresh while typing', async () => {
     const html = await (await fetch(base + '/')).text();
-    expect(html).toContain("chat: ['ai-api', 'playground']");
+    expect(html).toContain("{ id: 'chat', load: chatNodes }");                 // no `every`: it never refreshes on a timer
     const ui = html.slice(html.indexOf('function renderPlayground'), html.indexOf('function renderModels'));
-    for (const text of ['Tools: ', 'Automatic', '+ New chat', 'Send', '/api/playground', 's latency', 's first token', ' tok/s', 'Cost ', '$0.00', 'RAM ', 'GPU: ']) expect(ui).toContain(text);
+    for (const text of ['Tools: ', 'Automatic', '+ New chat', 'Send', '/api/playground', 's latency', 's first token', ' tok/s', 'Active model']) expect(ui).toContain(text);
     expect(ui).not.toContain("id: 'play-search'");
     expect(ui).not.toContain("id: 'play-research'");
     expect(ui).not.toMatch(/search: play\./);                                // no flags are sent: the server chooses skills itself
-    expect(html).not.toMatch(/here === 'ai-api\/playground'\) timer/);
+    expect(html).toContain('no API usage charges');
   });
 });
 

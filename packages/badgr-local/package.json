@@ -1,6 +1,6 @@
 {
   "name": "badgr-local",
-  "version": "0.1.0",
+  "version": "0.1.6",
   "description": "Badgr Local: a local control panel and private gateway for your own Ollama models and GPU",
   "type": "module",
   "bin": {

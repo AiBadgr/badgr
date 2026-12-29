@@ -1,6 +1,6 @@
 {
   "name": "badgr-cli",
-  "version": "1.2.42",
+  "version": "1.2.58",
   "description": "Badgr — run or serve GPU workloads from one command",
   "type": "module",
   "bin": {

@@ -13,7 +13,7 @@ import { OllamaClient } from '../src/ollama.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const WEAK = 'hf.co/Qwen/Qwen2.5-3B-Instruct-GGUF:Q4_K_M';   // measured as unreliable at choosing tools (src/modelSupport.js)
-const OTHER = 'llama3.2:3b';                                     // not measured: skills stay automatic
+const OTHER = 'unmeasured-model:3b';                                     // not measured: skills stay automatic
 const fake = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (c) => (raw += c));
@@ -52,14 +52,15 @@ try {
   page.on('dialog', (d) => d.accept());
   await page.goto(base);
 
-  // Chat: four tabs, no Search or Research boxes, and the skills line follows the model's measured tool support.
-  assert.deepEqual(await page.locator('nav button:visible').allInnerTexts(), ['Overview', 'Models', 'Tools', 'Playground', 'Settings']);
-
-  // Overview is the landing page: the real address, Connect an app as the main action, and a guide that shows the key once.
-  await page.locator('#local-ai').waitFor();
-  assert.equal(await page.locator('#local-address').innerText(), `${base}/v1`);          // the port Badgr Local is really on
-  assert.equal(await page.locator('#connect-app').innerText(), 'Connect an app');
-  assert.deepEqual(await page.locator('#connect-apps .tile strong').allTextContents(), ['Open WebUI', 'OpenClaw', 'Your own app', 'Other compatible apps']);
+  // Exactly three screens. AI API opens first: chat, the apps to connect, and everything else folded away.
+  assert.deepEqual((await page.locator('nav button:visible').allInnerTexts()).map((t) => t.split('\n')[0]), ['AI API', 'Benchmark', 'Compute']);
+  assert.equal(await page.locator('#tab-ai-api').getAttribute('aria-selected'), 'true');
+  await page.locator('#connect-apps').waitFor();
+  assert.deepEqual(await page.locator('#connect-apps button').allTextContents(), ['OpenCode', 'Cline', 'OpenClaw', 'Open WebUI', 'Your own app', 'Other apps']);
+  assert.deepEqual(await page.locator('main details.section > summary').allTextContents(), ['Models', 'Tools', 'API keys and usage']);
+  assert.equal(await page.locator('main details.section[open]').count(), 0);
+  /** Leave AI API and come back, so it is drawn again; then open the named sections. */
+  const ai = async (...open) => { await page.click('#tab-compute'); await page.click('#tab-ai-api'); for (const id of open) await page.click(`#sec-${id} > summary`); };
   assert.equal(await page.locator('#connect-guide').count(), 0);
   await page.click('#connect-open-webui');
   await page.locator('#guide-address').waitFor();
@@ -75,9 +76,6 @@ try {
   await page.click('#guide-done');
   await page.locator('#connect-guide').waitFor({ state: 'detached' });
   assert.equal(await page.locator('#guide-key').count(), 0);                              // gone after Done, never recoverable
-  await page.click('#tab-chat');
-  assert.match(await page.locator('.hero p').innerText(), /Test your local model and tools before connecting an app\./);
-  assert.equal(await page.locator('#connect-api').innerText(), 'Connect an app');
   await page.locator('#skills-line').waitFor();
   assert.equal(await page.locator('#play-search, #play-research').count(), 0);
   assert.equal(await page.locator('#skills-line').innerText(), 'Tools: Off for this model');
@@ -92,12 +90,12 @@ try {
   await page.locator('.msg.bot .meta', { hasText: /tok\/s/ }).waitFor();   // the figures arrive just after the last word
   const meta = await page.locator('.msg.bot .meta').innerText();
   assert.match(meta, /\d+\.\ds latency \| \d+\.\ds first token \| [\d.]+ tok\/s/);
-  assert.match(await page.locator('#play-foot').innerText(), /Local[\s\S]*RAM[\s\S]*GPU:[\s\S]*Cost \$0\.00/);
+  assert.match(await page.locator('#ai-status').innerText(), /Running locally[\s\S]*no API usage charges/);
 
-  // Models: tiles, current model, downloaded models with their tool support.
-  await page.click('#tab-models');
+  // Models: current model, downloaded models with their tool support.
+  await page.click('#change-model');
   await page.locator('#current-model').waitFor();
-  for (const id of ['#fit-tiles', '#downloaded-models', '#recommended-models']) await page.locator(id).waitFor();
+  for (const id of ['#downloaded-models', '#recommended-models']) await page.locator(id).waitFor();
   assert.match(await page.locator('#downloaded-models').innerText(), /Not recommended[\s\S]*Unverified/);
   assert.match(await page.locator('#current-model').innerText(), /Speed: |tok\/s/);
 
@@ -108,7 +106,7 @@ try {
     if (failed) { o.runtime.setup = { phase: 'failed', error: 'The download could not finish.', step: null, model: null }; o.runtime.apiReady = false; }
     await route.fulfill({ response: r, json: o });
   });
-  await page.click('#tab-chat');
+  await ai();
   await page.locator('#setup-manual').waitFor();
   await page.click('#setup-manual');
   await page.locator('#downloaded-models').waitFor();                     // model selection, not the failed screen again
@@ -120,8 +118,13 @@ try {
   // Chat when search cannot work: one calm line, Try again and Details; the provider errors and the privacy sentence are behind Details.
   const failing = { tiers: { searxng: { state: 'failed', reason: 'SearXNG could not be reached' }, builtin: { state: 'failed', reason: 'Built-in search could not be reached' }, hosted: { state: 'not_approved', reason: '' } }, health: { active: null }, hostedApproved: false, hostedOffered: true, line: { text: 'Search is not working: your private search engine: SearXNG could not be reached; built-in search: Built-in search could not be reached.', tone: 'warn', active: null, canApproveHosted: true } };
   await page.route('**/api/search/status', (route) => route.fulfill({ json: failing }));
-  await page.click('#tab-skills'); await page.click('#tab-chat');
+  await ai();
+  await page.locator('#skills-line').waitFor();
+  assert.equal(await page.locator('#skill-search').count(), 0);                          // nothing about search until an answer needs it
+  await page.route('**/api/playground', (route) => route.fulfill({ json: { reply: 'Here is what I know.', skills: [{ name: 'web_search', ok: false, error: 'SearXNG: connection refused' }], sources: [], model: 'x', perf: {} } }));
+  await page.fill('textarea[aria-label=Message]', 'latest news'); await page.click('button.send');
   await page.locator('#skill-search').waitFor();
+  await page.unroute('**/api/playground');
   assert.match(await page.locator('#skill-search').innerText(), /^Web search is unavailable\./);
   assert.equal(await page.locator('#skill-search-details').isVisible(), false);          // no provider errors or setup text in the conversation view
   assert.doesNotMatch(await page.locator('#skill-status').innerText(), /SearXNG|Jarvoss|Settings/);
@@ -130,6 +133,7 @@ try {
   await page.click('#skill-search-details-btn');
   assert.match(await page.locator('#skill-search-details').innerText(), /SearXNG could not be reached[\s\S]*online provider \(Jarvoss\)[\s\S]*stay on this computer/);
   await page.unroute('**/api/search/status');
+  await page.click('#new-chat');
 
   // One answer whose search failed on every provider: one line, Try again and Details; the provider text stays hidden until Details is clicked.
   await page.route('**/api/playground', (route) => route.fulfill({ json: { reply: 'Here is what I know without searching.', skills: [{ name: 'web_search', ok: false, error: 'SearXNG: connection refused; built-in: timeout; Jarvoss: unreachable' }], sources: [], model: 'x', perf: {} } }));
@@ -151,7 +155,7 @@ try {
     j.capabilities = j.capabilities.filter((c) => c.id !== 'describe_image' && (ready.speechOn || c.id !== 'speech_to_text')).map((c) => ({ ...c, ready: ready.allReady && c.ready === false ? true : c.ready }));
     if (ready.image) j.capabilities.push({ id: 'describe_image', title: 'Image description', enabled: true, source: 'builtin', permissions: [] });
     await route.fulfill({ response: r, json: j }); });
-  async function readyScreen() { await page.evaluate(() => localStorage.setItem('badgr-setup-pending', '1')); await page.click('#tab-skills'); await page.click('#tab-chat'); await page.locator('#setup-ready').waitFor(); return page.locator('#ready-steps').innerText(); }
+  async function readyScreen() { await page.evaluate(() => localStorage.setItem('badgr-setup-pending', '1')); await ai(); await page.locator('#setup-ready').waitFor(); return page.locator('#ready-steps').innerText(); }
   let t = await readyScreen();
   assert.match(await page.locator('#ready-privacy').innerText(), /Your AI runs locally\. Web searches use an internet service\. You can change this in Settings\./);
   assert.match(t, /Checked your computer[\s\S]*Started your local model/);
@@ -172,7 +176,7 @@ try {
 
   // Skills: switches and statuses are real; no text box until Advanced settings is opened.
   await page.route('**/api/search/status', (route) => route.abort());
-  await page.click('#tab-skills');
+  await ai('tools');
   await page.locator('#group-web-search').waitFor();
   assert.match(await page.locator('#group-web-search').innerText(), /Unavailable/);   // the health check could not be read: not "Ready"
   assert.doesNotMatch(await page.locator('#group-web-search').innerText(), /Ready/);
@@ -180,18 +184,16 @@ try {
   await page.click('#why-btn-speech');
   assert.match(await page.locator('#why-speech').innerText(), /whisper\.cpp/);          // clicking explains the real limitation
   assert.match(await page.locator('#group-calculator').innerText(), /Ready/);
-  assert.equal(await page.locator('main input[type=text]:visible').count(), 0);
+  assert.equal(await page.locator('#sec-tools input[type=text]:visible').count(), 0);
   await page.click('#skills-advanced summary');
-  assert.ok(await page.locator('main input[type=text]:visible').count() > 0);
+  assert.ok(await page.locator('#sec-tools input[type=text]:visible').count() > 0);
   await page.click('#skill-row-web_search label.sw');
   await page.waitForFunction(() => document.getElementById('skill-web_search').checked === false);
   assert.equal((await (await fetch(`${base}/api/capabilities`, { headers: { 'x-badgr-local': '1' } })).json()).capabilities.find((c) => c.id === 'web_search').enabled, false);   // the switch changed the real setting
   await page.unroute('**/api/search/status');
 
-  // Settings: create an API key from Manage, use it, and see the request in the history.
-  await page.click('#tab-settings');
-  await page.locator('#api-connections').waitFor();
-  await page.locator('#api-connections button', { hasText: 'Manage' }).click();
+  // AI API: create an API key, use it, and see the request under Usage.
+  await ai('api');
   await page.fill('input[aria-label="Client name"]', 'OpenClaw');
   await page.click('text=Create key');
   const key = await page.locator('#new-key pre').innerText();
@@ -199,10 +201,11 @@ try {
   await page.getByRole('cell', { name: 'OpenClaw' }).first().waitFor();
   const used = await fetch(`${base}/v1/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: WEAK, messages: [{ role: 'user', content: 'hi' }] }) });
   assert.equal(used.status, 200);
-  await page.click('#tab-settings');
-  await page.locator('#request-history tbody tr').first().waitFor();
-  await page.click('text=View history');
+  await ai('api');
   await page.getByText('Recent requests').waitFor();
+  await page.click('#open-settings');
+  await page.locator('#runtime-permissions').waitFor();
+  await page.locator('#runtime-settings').waitFor();                        // one dialog: no second Settings layer
   assert.deepEqual(errors, []);
   console.log('ui-smoke: PASS');
 } finally {

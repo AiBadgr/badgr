@@ -133,7 +133,7 @@ describe('badgr local (the real bin, fake Ollama and search page)', () => {
       expect(text).toContain(`API:     http://127.0.0.1:${port}/v1`);
       const b = start(port);
       const again = await new Promise((resolve) => b.child.on('exit', (code) => resolve({ code, out: b.out() })));
-      expect(again.code).toBe(0);
+      expect(again.code, again.out).toBe(0);
       expect(again.out).toMatch(/already running.*Reusing it/s);
       expect(again.out).toMatch(/Ready\./);
       expect((await (await fetch(`http://127.0.0.1:${port}/api/clients`, { headers: { 'x-badgr-local': '1' } })).json()).clients).toHaveLength(1);   // the same key, no second one

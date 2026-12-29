@@ -21,13 +21,21 @@ Needs Node.js 20.10 or newer.
 badgr bench
 ```
 
-Tests models on your computer and recommends one for coding, reasoning and general use. You also get a result card you can save as a PNG. It asks before downloading anything, and nothing is uploaded.
+Tests models on your computer and recommends one for coding, reasoning and general use. You also get a result card you can save as a PNG. It asks before downloading anything, and nothing is uploaded unless you choose to publish.
 
-In a terminal it first asks how many models to compare: Quick 3, Standard 10, Deep 20 or your own number.
+```text
+badgr bench
+  -> Run benchmark          (shows each model, its fit and download size first)
+  -> Results and winners    (Use this model opens Chat)
+  -> Save result image      (PNG)
+  -> Publish results        (optional, no account: public link on aibadgr.com/research)
+```
+
+On a desktop it opens the Benchmark screen and nothing runs until you press **Run benchmark**. Before downloading, the screen shows the plan (models to test, download size, estimated time, free storage) with Start and Cancel. With `--no-open`, or without a desktop, it runs in the terminal and asks `Continue? [Y/n]`. `--max <n>` benchmarks up to n models, installed ones included (default 3).
 
 | Flag | What it does |
 |------|--------------|
-| `--max <1-30>` | How many models to compare (default 3) |
+| `--max <1-30>` | Models to benchmark, installed ones included (default 3) |
 | `--select` | Pick the models yourself |
 | `--no-download` | Test only the models you already have |
 | `--yes` | Approve all downloads |
@@ -39,6 +47,8 @@ More models take longer. A model that does not fit in memory is not tested.
 
 ```bash
 badgr local              # control panel and local API
+badgr local connect opencode   # use the local model in OpenCode
+badgr local work         # check it on three small coding jobs
 badgr launch qwen3:8b    # serve one model
 ```
 
@@ -80,7 +90,7 @@ badgr receipts      # what it cost
 
 Set `--max-cost` so a job cannot run past your budget.
 
-Run `badgr --help` to see every command. Full detail on everything is below.
+Run `badgr --help` for command help (it does not list `badgr node` or `badgr models`). Full detail is below.
 
 ---
 
@@ -130,15 +140,16 @@ badgr benchmark      # short form: badgr bench
 
 The share card is a model showdown sized for phone feeds (1080 px wide): your CPU, GPU, RAM and VRAM, the best model, the coding, reasoning, general and fastest winners, every compared model with its quantisation, runtime, context, speed, first response and peak memory, and the run time. Models that only had the short screening test are shown separately and never ranked. Anything not measured reads "Unavailable".
 
-Open `~/.badgr-local/benchmark-card.html` and click **Save as PNG**. Nothing is uploaded; you post it yourself. Evaluated using GSM8K, MMLU and IFEval benchmark subsets with official scoring methods, plus Badgr's sandboxed coding checks (10 items per dataset, 3 coding checks). Optimised for fast local model comparisons.
+Open `~/.badgr-local/benchmark-card.html` and click **Save as PNG**; you post it yourself. To share the numbers too, press **Publish results** on the Benchmark screen: it previews what will be sent and asks first. Evaluated using GSM8K, MMLU and IFEval benchmark subsets with official scoring methods, plus Badgr's sandboxed coding checks (10 items per dataset, 3 coding checks). Optimised for fast local model comparisons.
 
-Flags: `--max <1-30>`, `--select`, `--yes`, `--no-download`, `--fresh`.
+Flags: `--max <1-30>`, `--select`, `--yes`, `--no-download`, `--fresh`, `--no-open`. On the Benchmark screen, `--max`, `--select`, `--no-download` and `--fresh` preset the run you start there.
 
 ## Run AI on your own computer: `badgr local`
 
 ```bash
 npm install -g badgr-cli
 badgr local                 # sets up and starts Badgr Local: installs the runtime, picks a model that fits this computer, downloads it and opens the control panel
+badgr local --uncensored    # the same, with uncensored models
 ```
 
 Badgr Local gives your local models built-in web search, page reading, file analysis and code execution through one
@@ -207,10 +218,10 @@ For a quick "go fix this" against a repo you're already sitting in, skip the age
 badgr launch "Fix the checkout bug"
 ```
 
-This resolves a repo (explicit `--repo` → the current local git repo → the last repo a bare-task `launch` verified against), infers an acceptance/"done" command from the repo's own evidence (`package.json` `scripts.test`, `pytest`, a `Makefile` target, or CI config — never a guessed shell command), and runs it as the verification gate by default instead of trusting the agent's own "done" claim. Result is reported as `✓ Verified` (with the commit/PR it produced) or `NOT VERIFIED` — never inferred from the agent's own text.
+This resolves a repo (explicit `--repo` → the current local git repo → the last repo a bare-task `launch` verified against), infers an acceptance/"done" command from the repo's own evidence (`package.json` `scripts.test`, `pytest`, a `Makefile` target, or CI config — never a guessed shell command), and runs it as the verification gate by default instead of trusting the agent's own "done" claim. It can only infer the command from a repo on this computer. With a repo URL, pass `--check`. Result is reported as `✓ Verified` (with the commit/PR it produced) or `NOT VERIFIED` — never inferred from the agent's own text.
 
 ```bash
-badgr launch "Fix the checkout bug" --repo https://github.com/org/repo   # explicit repo, skips resolution
+badgr launch "Fix the checkout bug" --repo https://github.com/org/repo --check "npm test"   # a repo URL needs --check
 badgr launch "Fix the checkout bug" --check "npm test"                  # explicit acceptance command, skips inference
 ```
 
@@ -475,8 +486,16 @@ Shared by `run`, `serve`, `comfyui`, `train`, `transcribe` and `embed`, and docu
 | `--max-price <$/hr>` | — | Hard spend cap per GPU-hour |
 | `--count <n>` | 1 | Number of GPUs |
 | `--env KEY=VALUE` | — | Environment variable (repeatable) |
-| `--max-cost <$>` | computed | Auto-stop when total spend reaches this amount — optional for `run` and `serve` (a conservative default is computed from the GPU tier and runtime if omitted); **required** (or `--persistent`) for `comfyui run`, `comfyui batch`, `train lora` |
+| `--max-cost <$>` | computed | Auto-stop when total spend reaches this amount. Optional for `run` and `serve` (a conservative default is computed from the GPU tier and runtime if omitted); **required** for `comfyui batch` and `train lora`; `comfyui run` needs it or `--persistent` |
 | `--detach` | off | Launch and return immediately, don't stream logs (`serve` uses `--no-wait` instead — see below) |
+
+**`comfyui batch` and `train lora` accept fewer of these.** They silently ignore `--gpu`, `--max-price`, `--region`, `--env`, `--target` and `--detach`:
+
+- `--max-price` sets no hourly price cap on these two commands. Use `--max-cost` to limit spend.
+- `--target` does not send the job to your own machine.
+- To choose a GPU, use `--gpu-type`.
+
+`comfyui run` ignores `--detach`. Use `--no-wait` there.
 
 Each command section below lists only its own extra flags.
 
@@ -500,8 +519,9 @@ Endpoints bill continuously, so `serve` always runs under a spend cap: pass `--m
 | `--idle-timeout <min>` | — | Auto-stop after N minutes with no `badgr heartbeat` call — see [`badgr heartbeat`](#managing-a-deployment) |
 | `--persistent` | off | Run until manually stopped — satisfies the cost-control requirement in place of `--max-cost` |
 | `--check-nodes <n1,n2>` | — | For ComfyUI-shaped images: verify custom nodes are installed after startup |
+| `--hf-repo` / `--task image` keys | — | llama.cpp and image endpoints require the printed endpoint key; `badgr key <id>` shows it again |
 | `--health-path <path>` | auto | Readiness path to poll (auto-detected: ComfyUI → `/system_stats`, llama.cpp → `/health`) |
-| `--endpoint-key` | off | With `--image --cmd --port` (hosted, no `--target`): Badgr generates an endpoint key, prints it once, hands it to the container as `BADGR_ENDPOINT_API_KEY`, and sends it on its own readiness and verification checks. Use it when the command runs a service that requires a bearer token. See [Authenticated front service](#authenticated-front-service---endpoint-key) |
+| `--endpoint-key` | off | With `--task transcribe`: stops the deployment if the server does not enforce the key. With `--image --cmd --port` (hosted, no `--target`): Badgr generates an endpoint key, prints it once, hands it to the container as `BADGR_ENDPOINT_API_KEY`, and sends it on its own readiness and verification checks. Use it when the command runs a service that requires a bearer token. See [Authenticated front service](#authenticated-front-service---endpoint-key) |
 | `--no-wait` | off | Skip endpoint health check and return immediately |
 | `--startup-timeout <min>` | none | Widen the startup allowance (1 to 60 min) for a known slow cold start, such as a large model download or image pull. Never narrows it |
 | `--detach` / `--async` | off | Return right after the launch is accepted and print the deployment id with `badgr status`, `badgr logs --follow` and `badgr down` commands. Exits 0 even though there is no endpoint yet |
@@ -694,6 +714,8 @@ badgr comfyui run workflow.json --models models.json --max-cost 10
 badgr comfyui run i2i-workflow.json --input-file source.png --max-cost 10
 ```
 
+A hosted ComfyUI requires a key: the command generates one, prints it once, and every call needs `Authorization: Bearer <key>`. In a browser, open `<url>/?token=<key>` once. Hosted Whisper and Ollama are protected the same way. With `--endpoint-key`, the deployment is also stopped if the server did not apply the key. Your own node (`--target`) is not keyed.
+
 Requires either `--max-cost` or `--persistent` to prevent runaway billing.
 
 The workflow must be ComfyUI API-format JSON with an output node (`SaveImage` or a video save/combine node). Badgr verifies the output file itself: images must decode and not be blank, video must be a valid non-empty MP4.
@@ -701,7 +723,7 @@ The workflow must be ComfyUI API-format JSON with an output node (`SaveImage` or
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--check-nodes <n1,n2>` | — | Verify custom nodes are installed after startup |
-| `--input-file <path>` | — | Repeatable (`--input-image` is an alias). Uploads a png/jpg/webp/mp4 into ComfyUI's input directory under its file name before the workflow runs, so the workflow must reference that exact name. At most 8 files, 10 MB each. |
+| `--input-file <path>` | — | Repeatable (`--input-image` is an alias). Uploads a png/jpg/webp/mp4 into ComfyUI's input directory under its file name before the workflow runs, so the workflow must reference that exact name. At most 8 files, 10 MB each and 24 MB in total. |
 | `--comfyui-args "<extra ComfyUI flags>"` | — | Extra ComfyUI CLI launch flags, e.g. `--comfyui-args "--disable-dynamic-vram"` or `--comfyui-args "--disable-cuda-graphs --lowvram"`. Parsed with shell-compatible quoting into a structured argument list — Badgr handles translating that into whatever the current image's launch mechanism needs; you never need to know or set that yourself. Conflicts with `--env` for the same underlying variable (see below) |
 | `--models <manifest.json>` | — | JSON object mapping `<models subfolder>/<file>` to an `https://` URL (at most 20). Downloaded through the shared cache-aware bootstrap and reused from a persistent volume when one is attached. |
 | `--min-vram <GB>` | — | GPU memory the workflow needs (for example a video model). Only raises the floor; with `--gpu auto` smaller GPUs are not considered, and an explicit `--gpu` that cannot fit is rejected. |
@@ -878,9 +900,9 @@ badgr node connect \
   --mount /home/you/.cache:/root/.cache
 ```
 
-Each `--mount` is `HOST:CONTAINER` or `HOST:CONTAINER:ro` (same shape as `docker run -v`), repeatable, and both sides must be absolute paths. Mounts are configured once per node (not per job) and applied to every job that node runs. If you connected without `--mount` and the worker is already running, stop it and restart with the printed `python3 .../node_worker.py ...` command plus your `--mount` flags — there is no separate command to add a mount to an already-running worker yet.
+Each `--mount` is `HOST:CONTAINER` or `HOST:CONTAINER:ro` (same shape as `docker run -v`), repeatable, and both sides must be absolute paths. Mounts are configured once per node (not per job) and applied to every job that node runs. There is no command to add a mount to a running worker. Stop the worker process, then run `badgr node connect` again with your `--mount` flags. This can register a new node, so check `badgr node list` for its name.
 
-An exact command that already works when you run it directly on this machine can still fail through `--target` if it references host paths you haven't mounted — that's a mounting gap, not a vendor/architecture/capacity one (see the BYO Preflight vendor/architecture checks above, which catch a different class of mismatch and pass independently of whether paths are mounted).
+An exact command that already works when you run it directly on this machine can still fail through `--target` if it references host paths you haven't mounted — that's a mounting gap, not a GPU vendor, architecture or capacity problem. Those checks pass whether or not the paths are mounted.
 
 | Command | What it does |
 |---------|-------------|
@@ -914,7 +936,7 @@ Less common commands — training, transcription, embeddings, and the workload/w
 badgr train config.yaml --gpu A100 --max-runtime 240 --env HF_TOKEN=$HF_TOKEN
 ```
 
-Detects framework (axolotl, unsloth, trl) from the config file. **Axolotl and TRL configs run today** — `unsloth`/unrecognized configs are blocked before provisioning rather than billing a GPU that's guaranteed to fail. Default max-runtime is 120 min.
+Detects framework (axolotl, unsloth, trl) from the config file. **Axolotl and TRL configs run today**. `unsloth`/unrecognized configs are blocked before provisioning rather than billing a GPU that's guaranteed to fail. Default max-runtime for a config file is 120 min (`train lora` defaults to 240).
 
 ```bash
 badgr train lora --base-model mistralai/Mistral-7B-v0.1 --dataset ./train.jsonl --preset small --max-cost 20
@@ -933,10 +955,11 @@ Productized LoRA training — pass a base model and dataset, no Axolotl config f
 | `--file-id <id>` | — | Badgr upload ID instead of `--dataset` |
 | `--preset small\|medium` | `small` | `small` = RTX 4090, rank 16, 3 epochs. `medium` = A100, rank 32, 5 epochs |
 | `--gpu-type <type>` | preset default | GPU type override for `train lora` |
+| `--max-runtime <min>` | 240 | Auto-stop after N minutes |
 | `--resume <checkpoint-url>` | — | Continue training from a prior job's checkpoint instead of starting fresh |
 | `--dry-run` | — | Preview the job without provisioning |
 
-On completion, `train lora` prints an `adapter_url` — download with `GET /v1/jobs/{job_id}/adapter`, or via `badgr workload info` if saved.
+On completion, `train lora` prints an `adapter_url`, which you can also download with `GET /v1/jobs/{job_id}/adapter`.
 
 ### `badgr transcribe`
 

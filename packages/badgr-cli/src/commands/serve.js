@@ -14,6 +14,7 @@ import { printDuplicateServe } from '../duplicateServe.js';
 import { TEMPLATE_MAP, buildTemplateFlags, parseTemplateOverrides, BLESSED_VLLM_MODELS, isLikelyGatedModel } from '../catalog.js';
 import { stage as _stage, stageDone as _stageDone, writeBlock as _writeBlock, clearBlock as _clearBlock, renderLiveBlock as _renderLiveBlock, launchBudgetNote, printFailureClass as _printFailureClass, printCapacityPreview, formatTierLabel } from '../progress.js';
 import { resolveTargetNodeId } from './node.js';
+import { stopUnkeyedDeployment } from '../unkeyed.js';
 import {
   OPENJEV_IMAGE, OPENJEV_LICENCE_NOTICE, isOpenJevDecisionRepo, applyOpenJevProfile, openJevExampleRequest,
 } from '../openjevProfile.js';
@@ -76,7 +77,12 @@ export function parseServeArgs(args) {
     }
     if (args[i] === '--gpu')        { flags.gpu = args[++i]; i++; continue; }
     if (args[i] === '--gpu-strict') { flags.gpuStrict = true; i++; continue; }   // exactly the named GPU; without it --gpu is a preference
-    if (args[i] === '--target')     { flags.target = args[++i]; i++; continue; }
+    if (args[i] === '--target' || args[i].startsWith('--target=')) {
+      // A target with no name must fail, never fall back to cloud.
+      const inline = args[i].startsWith('--target=');
+      const name = inline ? args[i].slice(9) : (args[i + 1]?.startsWith('-') ? '' : args[i + 1]);
+      flags.target = name || '(no name given)'; i += !inline && name ? 2 : 1; continue;
+    }
     if (args[i] === '--image')      { flags.image = args[++i]; i++; continue; }
     if (args[i] === '--cmd')          { flags.cmd = args[++i]; i++; continue; }
     if (args[i] === '--port')         { flags.port = parseInt(args[++i], 10); i++; continue; }
@@ -272,13 +278,15 @@ async function waitForEndpoint(deploymentId, config, timeoutMs = VLLM_SERVE_WAIT
   return { ready: false, timedOut: true, depFailed: false };
 }
 
-async function validateComfyNodes(baseUrl, nodeList, chalk) {
+async function validateComfyNodes(baseUrl, nodeList, chalk, apiKey) {
   const nodes = nodeList.split(',').map(n => n.trim()).filter(Boolean);
   if (!nodes.length) return;
   const objectInfoUrl = baseUrl.replace(/\/v1\/?$/, '') + '/object_info';
   console.log(chalk.dim(`\n  Checking custom nodes via ${objectInfoUrl}…`));
   try {
-    const res = await fetch(objectInfoUrl, { signal: AbortSignal.timeout(15_000) });
+    const res = await fetch(objectInfoUrl, {
+      signal: AbortSignal.timeout(15_000), ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}),
+    });
     if (!res.ok) {
       console.log(chalk.yellow(`  ⚠ Could not verify nodes (HTTP ${res.status})`));
       return;
@@ -827,7 +835,9 @@ export async function serveCommand(config, args, chalk) {
   // or times out (the server response never reaches us) still has the key to print.
   // --endpoint-key opts a --cmd serve in too: the key reaches the container as BADGR_ENDPOINT_API_KEY, which the
   // command can hand to its own service (e.g. SHIM_TOKEN="$BADGR_ENDPOINT_API_KEY"), and Badgr's checks send it.
-  const clientEndpointKey = ((effectiveModel && !isLlamaCpp && !customImage && !isOllama && !flags.cmd && !targetNodeId)
+  // Hosted Ollama and ComfyUI are refused without one: they start behind an authenticating proxy that needs it.
+  const hostedComfy = Boolean(customImage && /comfyui/i.test(customImage) && !flags.cmd);
+  const clientEndpointKey = ((((effectiveModel && !isLlamaCpp && !customImage) || hostedComfy) && !flags.cmd && !targetNodeId)
     || (flags.cmd && flags.endpointKey && !targetNodeId))
     ? `bge_${randomBytes(32).toString('base64url')}`
     : null;
@@ -879,6 +889,7 @@ export async function serveCommand(config, args, chalk) {
   console.log(chalk.dim('  Routing and provisioning...'));
 
   let dep;
+  let adopted = false;
   const launchStartedMs = Date.now();
   try {
     dep = await callWithFallback(
@@ -915,6 +926,7 @@ export async function serveCommand(config, args, chalk) {
       if (recovered) {
         console.log(chalk.yellow(`\n  ⏳ Still provisioning after the CLI wait window — launch continues server-side as ${recovered.deployment_id}.\n`));
         dep = recovered;
+        adopted = true;
         // OpenJev is a one-command serve: keep waiting for it to be ready (and print the key and request) rather
         // than detaching, since its model load alone can outlast the launch call.
         if (!flags.openjev) {
@@ -941,6 +953,12 @@ export async function serveCommand(config, args, chalk) {
     }
   }
 
+  // --endpoint-key on a transcription server: a server that does not apply the key would leave it open, so stop it.
+  if (flags.task === 'transcribe' && flags.endpointKey && clientEndpointKey && !adopted && !dep.endpoint_api_key) {
+    await stopUnkeyedDeployment(config, dep.deployment_id, chalk);
+    return;
+  }
+
   addDeployment({
     id:          dep.deployment_id,
     name:        dep.name,
@@ -956,7 +974,7 @@ export async function serveCommand(config, args, chalk) {
     providerRoute: dep.provider ?? null,
     tier:          dep.tier ?? null,
     // Kept locally so `badgr key <id>` can show it again; a hosted --cmd serve is the only kind that stores one.
-    ...(flags.cmd && clientEndpointKey ? { endpointKey: clientEndpointKey } : {}),
+    ...(((flags.cmd || flags.task === 'transcribe') && flags.endpointKey || hostedComfy) && clientEndpointKey ? { endpointKey: clientEndpointKey } : {}),
   });
 
   const rcptId = dep.receipt_id || generateReceiptId();
@@ -1122,7 +1140,7 @@ export async function serveCommand(config, args, chalk) {
 
   // ── Custom-node validation (ComfyUI) ─────────────────────────────────────
   if (flags.checkNodes && endpointReady) {
-    await validateComfyNodes(endpointUrl, flags.checkNodes, chalk);
+    await validateComfyNodes(endpointUrl, flags.checkNodes, chalk, clientEndpointKey);
   }
 
   // ── Update receipt with final state ───────────────────────────────────────
@@ -1147,7 +1165,8 @@ export async function serveCommand(config, args, chalk) {
       console.log(`  ${chalk.bold('Stop billing now:')}   ${chalk.dim(`badgr down ${dep.deployment_id}`)}`);
       console.log(`  ${chalk.bold('Continue watching:')}  ${chalk.dim(`badgr logs ${dep.deployment_id}`)}`);
     }
-    if (clientEndpointKey && !dep.endpoint_api_key) {
+    // Printed whether or not the server echoed it: this is the only place a not-yet-ready launch shows it.
+    if (clientEndpointKey) {
       console.log(`  ${chalk.bold('API key:')}      ${chalk.yellow(clientEndpointKey)}`);
       console.log(chalk.dim('    Shown once — copy it now. It works as soon as the endpoint is ready; scoped to this endpoint only.'));
     }
@@ -1205,6 +1224,12 @@ export async function serveCommand(config, args, chalk) {
 
   // A keyed hosted --cmd serve (OpenJev included): the key is only printed on the not-ready path above, so show it
   // here once the endpoint is ready, with a request that works against it.
+  if (endpointReady && hostedComfy && clientEndpointKey) {
+    console.log(`  ${chalk.bold('API key:')}      ${chalk.yellow(clientEndpointKey)}`);
+    console.log(chalk.dim(`    Shown once. In a browser, open ${displayUrl}/?token=<key> once.`));
+    console.log();
+  }
+
   if (endpointReady && flags.cmd && clientEndpointKey) {
     console.log(`  ${chalk.bold('Endpoint:')}     ${chalk.cyan(displayUrl || '')}`);
     console.log(`  ${chalk.bold('API key:')}      ${chalk.yellow(clientEndpointKey)}`);

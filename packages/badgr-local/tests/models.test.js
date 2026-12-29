@@ -4,7 +4,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { memoryBudget, fitFor, quantFromTag, listVariants, RegistryError, reserveBytes } from '../src/modelVariants.js';
+import { lowFloorBytes } from '../src/memoryGuard.js';
+import { planModel, memoryBudget, fitFor, quantFromTag, listVariants, RegistryError, reserveBytes } from '../src/modelVariants.js';
 import { createLocalServer } from '../src/server.js';
 import { OllamaClient } from '../src/ollama.js';
 import { emptyGrantsDir } from './helpers/configDir.js';
@@ -32,8 +33,18 @@ describe('memory budget and fit', () => {
     expect(memoryBudget({ ...cpuRuntime, runtimeAcceleration: 'gpu' }).basis).toBe('ram');                           // larger of 7.5 GB VRAM and 10.4 GB RAM
     expect(memoryBudget({ ...cpuRuntime, runtimeAcceleration: 'gpu', memory: { totalBytes: 4 * GB } }).basis).toBe('gpu');
   });
-  it('keeps room for the operating system: 1.5 GB, or 10% of the machine up to 6 GB', () => {
-    expect(reserveBytes(8 * GB)).toBe(1.5 * GB);
+  it('allows a 229 MB model on a busy 8 GB computer, and still refuses one that does not fit', () => {
+    const busy = { memory: { totalBytes: 8 * GB, availableBytes: 1.6 * GB } };
+    expect(planModel(busy, 229312224).fit).not.toBe('too_large');   // LFM2.5-350M Q4_K_M
+    expect(planModel(busy, 500e6).fit).toBe('too_large');
+    expect(planModel({ memory: { totalBytes: 8 * GB, availableBytes: GB } }, 229312224).fit).toBe('too_large');
+  });
+
+  it('keeps room for the operating system: 10% of the machine, from 1 GB to 6 GB', () => {
+    expect(reserveBytes(8 * GB)).toBe(GB);
+    expect(reserveBytes(12 * GB)).toBeCloseTo(1.2 * GB, -3);
+    expect(reserveBytes(16 * GB)).toBeCloseTo(1.6 * GB, -3);   // 15 GB and up: unchanged
+    for (const total of [2, 4, 8, 12, 16, 32, 64, 256]) expect(reserveBytes(total * GB)).toBeGreaterThan(lowFloorBytes(total * GB));
     expect(reserveBytes(32 * GB)).toBeCloseTo(3.2 * GB, -3);
     expect(reserveBytes(256 * GB)).toBe(6 * GB);
   });

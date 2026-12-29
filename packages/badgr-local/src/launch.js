@@ -11,12 +11,12 @@ import { spawn } from 'node:child_process';
 import { createLocalServer } from './server.js';
 import { ManagedSearxng, managedSearxngEnabled } from './searxngManager.js';
 import { OllamaClient, OllamaError, isValidModelName, resolveOllamaBase, estimateMemoryBytes } from './ollama.js';
-import { detectMachine } from './machine.js';
+import { detectMachine, describeCompute } from './machine.js';
 import { SettingsStore, defaultConfigDir } from './config.js';
 import { memoryBudget, fitFor, planModel, tagSize } from './modelVariants.js';
 import { gb } from './units.js';
 import { LlamaCppRuntime } from './llamacpp.js';
-import { findLlamaServer, installLlamaServer, detectAcceleration, installHelp as llamaInstallHelp } from './llamaBinary.js';
+import { findLlamaServer, ensureRuntimeBuild, runtimeBackend, installHelp as llamaInstallHelp } from './llamaBinary.js';
 import { isHfModel, looksLikeGgufRepo, listHfVariants, parseHfRef, HF_PREFIX } from './hfModels.js';
 
 export class LaunchError extends Error {
@@ -121,10 +121,13 @@ async function prepareLlama({ engine, name, configDir, detect, registryFetch, sa
       throw new LaunchError(e.code === 'too_large' ? 'model_too_large' : 'model_not_loaded', e.code === 'too_large' ? `${e.message} Add --force to start it anyway.` : `${n} could not be started: ${e.message}`);
     }
   };
-  if (!engine.binary()) {
-    const r = await installLlamaServer({ dir: configDir, platform, fetchImpl: registryFetch });
+  // Installs the runtime when it is missing, and adds a GPU build to a CPU-only one where this computer can use it.
+  const missing = !engine.binary();
+  if (missing || findLlamaServer({ dir: configDir, platform })) {
+    const { gpus = [] } = (await detect()) ?? {};
+    const approveLarge = async (e) => yes || Boolean(confirm && (await confirm(`Also download the ${e.backend.toUpperCase()} runtime for your ${e.vendor.toUpperCase()} GPU (about ${gb(e.bytes)})? Without it a smaller runtime is used.`)));
+    const r = await ensureRuntimeBuild({ dir: configDir, platform, gpus, fetchImpl: registryFetch, installBase: missing, approveLarge, say });
     if (!r.ok) throw new LaunchError('runtime_missing', r.message ?? llamaInstallHelp(platform));
-    say('Installed the llama.cpp runtime.');
   }
   let wanted = name;
   let sizeBytes = null;
@@ -135,8 +138,13 @@ async function prepareLlama({ engine, name, configDir, detect, registryFetch, sa
     const { repo, quant } = parseHfRef(name);
     const machine = await detect();
     const listing = await listHfVariants(name, { budget: memoryBudget(machine), fetchImpl: registryFetch });
-    const v = quant ? listing.variants.find((x) => x.quantization.toLowerCase() === quant.toLowerCase()) : listing.variants.find((x) => x.name === listing.recommended);
+    let v = quant ? listing.variants.find((x) => x.quantization.toLowerCase() === quant.toLowerCase()) : listing.variants.find((x) => x.name === listing.recommended);
     if (!v) throw new LaunchError('model_not_found', `${repo} has no ${quant} file. Available: ${listing.variants.map((x) => x.quantization).join(', ')}.`);
+    // No quantisation was asked for and the usual one cannot fit: take the largest file of this model that can.
+    if (!quant && !force && planModel(machine, v.sizeBytes).fit === 'too_large') {
+      const smaller = [...listing.variants].reverse().find((x) => x.sizeBytes && planModel(machine, x.sizeBytes).fit !== 'too_large');
+      if (smaller) { say(`${v.name} needs more memory than is free, so the smaller ${smaller.quantization} file is used instead.`); v = smaller; }
+    }
     wanted = v.name; sizeBytes = v.sizeBytes;
     const plan = planModel(machine, v.sizeBytes);
     if (plan.fit === 'too_large' && !force) throw new LaunchError('model_too_large', `${v.name} needs about ${gb(plan.estimatedBytes)}, more memory than is free on this computer right now. Choose a smaller quantisation, close other apps, or add --force to download it anyway.`);
@@ -173,7 +181,7 @@ async function reportSearch({ base, say, fetchImpl }) {
 }
 
 export async function launchModel({
-  runtime = 'auto', llama = null, model, port, configDir = defaultConfigDir(), ollama = new OllamaClient(resolveOllamaBase()), detect = (o) => detectMachine({ diskPath: configDir, acceleration: () => detectAcceleration(findLlamaServer({ dir: configDir, platform })), ...o }),
+  runtime = 'auto', llama = null, model, port, configDir = defaultConfigDir(), ollama = new OllamaClient(resolveOllamaBase()), detect = (o) => detectMachine({ diskPath: configDir, acceleration: () => runtimeBackend(findLlamaServer({ dir: configDir, platform })), ...o }),
   registryFetch = globalThis.fetch, fetchImpl = globalThis.fetch, say = () => {}, confirm = null, yes = false, force = false,
   waitMs = 15000, startWaitMs = 40000, startOllama = startLocalOllama, platform = process.platform, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), openUrl = null, headless = isHeadless(), createServer = createLocalServer,
 } = {}) {
@@ -185,6 +193,7 @@ export async function launchModel({
     const engine = llama ?? new LlamaCppRuntime({ dir: configDir, binary: () => findLlamaServer({ dir: configDir, platform }), fetchImpl: registryFetch });
     model = await prepareLlama({ engine, name: hf, configDir, detect, registryFetch, say, confirm, yes, force, platform });
     say(`${model} is running on llama.cpp.`);
+    say(describeCompute(await detect()));
     ollama = engine;
   } else {
 

@@ -85,6 +85,15 @@ describe('nodeCommand connect', () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 
+  it('names a GPU the worker cannot use instead of calling it undetected, and still registers gpu_count 0', async () => {
+    api.connectNode.mockResolvedValueOnce({ node_id: 'node_abc', name: 'x', hardware: {}, visibility: 'private' });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await nodeCommand(config, ['connect'], chalk, { ...ctx, listAdapters: async () => [{ name: 'AMD Radeon RX 6800 XT' }] });
+    expect(log.mock.calls.flat().join('\n')).toMatch(/GPU detected: AMD Radeon RX 6800 XT\. The GPU worker cannot use it/);
+    expect(api.connectNode.mock.calls[0][1].hardware.gpu_count).toBe(0);
+    log.mockRestore();
+  });
+
   it('starts the worker automatically when a GPU, Docker, and python3 are all present', async () => {
     detectGpus.mockReturnValue({
       available: true, driverVersion: '550.90', cudaVersion: '12.4',

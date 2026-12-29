@@ -8,12 +8,22 @@ import { defaultExec } from './machine.js';
 
 const NODE_ID = /^node_[A-Za-z0-9_-]{1,64}$/;
 
+/** The connected worker needs NVIDIA. Any other GPU is still named: it was found, and works for local models. */
+function gpuDetail(machine) {
+  const gpus = machine.gpus ?? [];
+  const nvidia = gpus.find((g) => g.vendor === 'nvidia') ?? (machine.accelerator === 'nvidia' ? gpus[0] : null);
+  if (machine.accelerator === 'nvidia') return `${nvidia?.name ?? 'NVIDIA GPU'} detected.`;
+  if (nvidia) return `${nvidia.name} detected, but its NVIDIA driver is not working (nvidia-smi unavailable).`;
+  if (gpus.length) return `${gpus.map((g) => g.name).join(', ')} detected. The connected GPU worker supports NVIDIA only; local models are not affected.`;
+  return 'No NVIDIA GPU was detected (nvidia-smi unavailable).';
+}
+
 export async function byoEligibility(machine, { exec = defaultExec } = {}) {
   const checks = [];
   const add = (id, label, ok, detail) => checks.push({ id, label, ok, detail });
 
   add('os', 'Linux', machine.platform === 'linux', machine.platform === 'linux' ? 'Linux detected.' : `${machine.platform} is not supported by the BYO GPU worker.`);
-  add('gpu', 'NVIDIA GPU', machine.accelerator === 'nvidia', machine.accelerator === 'nvidia' ? `${machine.gpus[0].name} detected.` : 'No NVIDIA GPU was detected (nvidia-smi unavailable).');
+  add('gpu', 'NVIDIA GPU', machine.accelerator === 'nvidia', gpuDetail(machine));
 
   let docker = false;
   let nvidiaRuntime = false;
@@ -47,6 +57,19 @@ export async function byoEligibility(machine, { exec = defaultExec } = {}) {
   };
 }
 
+/** The person's connected devices, from the account's registry through `badgr node list`. Only called when they ask. */
+export async function listDevices(opts = {}) {
+  const r = await runCli(['node', 'list', '--json'], { timeoutMs: 20000, ...opts });
+  const line = r.output.split('\n').reverse().find((l) => l.startsWith('{"nodes":'));
+  if (r.ok && line) {
+    try { return { ok: true, devices: JSON.parse(line).nodes }; } catch { /* reported below */ }
+  }
+  const why = /ENOENT/.test(r.output) ? 'The Badgr CLI is not installed. Run: npm install -g badgr-cli'
+    : r.ok ? 'This Badgr CLI is too old to list devices here. Run: npm install -g badgr-cli'
+      : 'Could not list your devices. Run badgr login in a terminal, then try again.';
+  return { ok: false, reason: why };
+}
+
 function runCli(args, { spawnImpl = spawn, timeoutMs = 120000 } = {}) {
   return new Promise((resolve) => {
     let output = '';
@@ -55,11 +78,11 @@ function runCli(args, { spawnImpl = spawn, timeoutMs = 120000 } = {}) {
       child.kill();
       resolve({ ok: false, output: output.slice(-2000) + '\nTimed out. Run the command in a terminal to finish.' });
     }, timeoutMs);
-    const take = (d) => { output = (output + d).slice(-8000); };
+    const take = (d) => { output = (output + d).slice(-64000); };
     child.stdout?.on('data', take);
     child.stderr?.on('data', take);
     child.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, output: e.message }); });
-    child.on('close', (code) => { clearTimeout(timer); resolve({ ok: code === 0, output: output.trim().slice(-2000) }); });
+    child.on('close', (code) => { clearTimeout(timer); resolve({ ok: code === 0, output: output.trim().slice(args.includes('--json') ? -64000 : -2000) }); });
   });
 }
 

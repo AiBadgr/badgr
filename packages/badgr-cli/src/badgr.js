@@ -8,7 +8,7 @@ import { statusCommand }     from './commands/status.js';
 import { logsCommand }       from './commands/logs.js';
 import { receiptsCommand }   from './commands/receipts.js';
 import { runCommand }        from './commands/run.js';
-import { launchCommand }     from './commands/launch.js';
+import { launchCommand, refuseLaunchTarget } from './commands/launch.js';
 import { jobCommand }        from './commands/job.js';
 import { artifactsCommand }  from './commands/artifacts.js';
 import { recoverCommand }    from './commands/recover.js';
@@ -49,13 +49,14 @@ ${chalk.bold('COMMANDS')}
   ${chalk.cyan('badgr login')}               Open a browser to log in (or: badgr login --key <value>)
   ${chalk.cyan('badgr connect')}  Protect this device from resource freezes (macOS); also: connect status|logs|resume|stop|uninstall
   ${chalk.cyan('badgr connect private')}  Connect this device for your private jobs
-  ${chalk.cyan('badgr connect supply')}  Connect this device to supply Badgr compute
+  ${chalk.cyan('badgr connect supply')}  Connect this device to supply Badgr compute (--remove to undo)
   ${chalk.cyan('badgr provider add <provider>')}  Store AI provider credentials. Also: provider list, provider remove <provider>
   ${chalk.cyan('badgr check [path]')}        Validate a workload (project or workload.yaml) and check it against the local GPU — read-only, no login needed
   ${chalk.cyan('badgr detect <path>')}       Inspect a project and report the GPU job Badgr would run
   ${chalk.cyan('badgr run <command>')}       Run a one-off GPU job
   ${chalk.cyan('badgr local')}  Open Badgr Local (control panel and local API). No account, no Ollama or Docker needed
   ${chalk.cyan('badgr benchmark')}  Find the best local model for this computer and get a shareable result card (short form: badgr bench)
+  ${chalk.cyan('badgr local --uncensored')}  Badgr Local with uncensored models chosen for this computer
   ${chalk.cyan('badgr launch <model>')}  Serve a local model (for example qwen3:8b) and open the Badgr Local control panel. No account needed
   ${chalk.cyan('badgr launch cline|claude|codex|opencode|commandcode|playwright "<task>"')}  Run a coding/testing workload on a CPU VM — image + command auto-selected
   ${chalk.cyan('badgr launch <source> -- <command>')}  Advanced escape hatch: run any other command on a CPU VM
@@ -329,7 +330,7 @@ async function main() {
     case 'local':    return localCommand(rest, chalk);
     case 'benchmark':
     case 'bench':    return localCommand(['benchmark', ...rest], chalk);
-    case 'launch':   return appIdForLaunch(rest) ? launchAppCommand(config, rest, chalk) : modelIdForLaunch(rest) ? launchModelCommand(config, rest, chalk) : launchCommand(config, rest, chalk);
+    case 'launch':   return refuseLaunchTarget(rest, chalk, { isApp: Boolean(appIdForLaunch(rest)) }) ? undefined : appIdForLaunch(rest) ? launchAppCommand(config, rest, chalk) : modelIdForLaunch(rest) ? launchModelCommand(config, rest, chalk) : launchCommand(config, rest, chalk);
     case 'job':      return jobCommand(config, rest, chalk);
     case 'artifacts': return artifactsCommand(config, rest, chalk);
     case 'recover': return recoverCommand(config, rest, chalk);

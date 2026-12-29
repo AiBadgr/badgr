@@ -31,8 +31,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const page = await browser.newPage({ viewport: { width: 1100, height: 1400 } });
 const errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => m.type() === 'error' && !/401|Failed to load resource/.test(m.text()) && errs.push(m.text()));
 await page.goto(base);
-await page.click('nav button:has-text("Settings")');
-await page.click('#open-advanced');
+await page.click('#open-settings');
 const card = page.locator('#relay-card'); await card.waitFor();
 assert.match(await card.innerText(), /Off by default/); assert.match(await card.innerText(), /Off/);
 assert.deepEqual(badgrCalls, []);                                                  // nothing is sent to Badgr while it is off

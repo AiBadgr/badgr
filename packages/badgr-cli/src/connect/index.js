@@ -1,6 +1,6 @@
 import path from 'path';
 import { makeContext } from './context.js';
-import { detectDevice, formatBytes } from './hardware.js';
+import { detectDevice, withAllGpus, formatBytes } from './hardware.js';
 import { findExistingNodes, findSupplier, ensureIdentity, readIdentity } from './device.js';
 import * as runtime from './runtime.js';
 
@@ -52,7 +52,7 @@ function writeConfigIfMissing(ctx) {
 
 async function start(ctx, chalk, out) {
   const nodes = findExistingNodes(ctx);
-  const hw = detectDevice(ctx);
+  const hw = await withAllGpus(ctx, detectDevice(ctx));
   const supplier = findSupplier(ctx, readIdentity(ctx)?.worker_id);
   out(chalk.bold('\nBADGR CONNECT\n'));
 
@@ -147,7 +147,7 @@ async function status(ctx, chalk, out, accountLabel) {
     out(chalk.bold(`\n● BADGR CONNECT: ${chalk.red('NOT RUNNING')}\n`));
     if (stale) out(chalk.yellow('  The last status report is out of date.'));
     out(line('Service', loaded.daemon ? 'loaded but not reporting' : 'not installed'));
-    deviceLines(detectDevice(ctx)).forEach((l) => out(l));
+    deviceLines(await withAllGpus(ctx, detectDevice(ctx))).forEach((l) => out(l));
     await deviceStatus(ctx, out, nodes, false, accountLabel);
     if (ctx.platform === 'darwin') out(chalk.dim('\n  Start protection with: badgr connect\n'));
     return 0;

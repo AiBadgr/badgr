@@ -9,7 +9,7 @@
  *    fits, install what is missing, download within the download allowance, start it and prove it answers. If a model
  *    cannot be started, the next smaller one is tried. Every loop here is bounded.
  */
-import { planModel } from './modelVariants.js';
+import { planModel, noFitMessage } from './modelVariants.js';
 import { GIB, gb } from './units.js';
 
 export const MAX_MODEL_ATTEMPTS = 3;     // models started (or downloaded and started) in one setup, however it goes
@@ -21,18 +21,20 @@ const NETWORK = new Set(['unreachable']);
 const RUNTIME_INSTALL = new Set(['runtime_install']);
 
 export function createSetup({
-  runtime, installRuntime = null, detect = null, recommend = null, remember = () => {}, allowanceBytes = () => 10 * GIB,
+  runtime, installRuntime = null, accelerate = null, pendingRuntimeBytes = null, detect = null, recommend = null, remember = () => {}, allowanceBytes = () => 10 * GIB,
+  accepts = () => true,   // which models may be restored: uncensored mode never falls back to a standard one
   verify = null, sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
 }) {
   let state = { phase: 'idle', model: null, error: null, step: null };
   let job = null;
   const set = (patch) => { state = { ...state, ...patch }; };
 
-  async function ensureRuntime() {
-    if ((await runtime.health()).reachable) return;
+  async function ensureRuntime(largeRuntime = false) {
+    // An installed runtime is upgraded to a GPU build where one helps. Failing to do so never stops a model starting on the CPU.
+    if ((await runtime.health()).reachable) { await accelerate?.({ largeRuntime }).catch(() => {}); return; }
     if (!installRuntime) throw Object.assign(new Error('The runtime is not installed.'), { kind: 'runtime_install' });
     set({ phase: 'installing_runtime', step: 'Installing the runtime' });
-    try { await installRuntime(); } catch (e) { throw Object.assign(new Error(e.message ?? 'The runtime could not be installed.'), { kind: 'runtime_install' }); }
+    try { await installRuntime({ largeRuntime }); } catch (e) { throw Object.assign(new Error(e.message ?? 'The runtime could not be installed.'), { kind: 'runtime_install' }); }
     if (!(await runtime.health()).reachable) throw Object.assign(new Error('The runtime could not be installed.'), { kind: 'runtime_install' });
   }
 
@@ -74,7 +76,7 @@ export function createSetup({
     }
   }
 
-  async function runAuto({ download, last }) {
+  async function runAuto({ download, last, propose, largeRuntime = false }) {
     try {
       set({ phase: 'detecting', step: 'Checking this computer', error: null, model: null, attempts: 0, switchedToSmaller: false });
       const machine = detect ? await detect() : null;
@@ -83,8 +85,9 @@ export function createSetup({
       let lastFailure = null;
 
       // 1. A model that is already on this computer and fits what is free right now. Needs no internet and no download.
-      if ((await runtime.loadedModels().catch(() => [])).length > 0) { set({ phase: 'ready', step: null, model: (await runtime.loadedModels())[0].name }); return; }
-      const cached = await runtime.installedModels();
+      const running = (await runtime.loadedModels().catch(() => [])).find((m) => accepts(m.name));
+      if (running) { set({ phase: 'ready', step: null, model: running.name }); return; }
+      const cached = (await runtime.installedModels()).filter((m) => accepts(m.name));
       const preferred = last;
       const usable = cached
         .map((m) => ({ ...m, plan: machine ? planModel(machine, m.sizeBytes) : { fit: 'unknown' } }))
@@ -95,7 +98,7 @@ export function createSetup({
         if (attempts >= MAX_MODEL_ATTEMPTS) break;
         attempts += 1;
         set({ attempts, model: m.name, step: 'Starting your AI model' });
-        try { await ensureRuntime(); await startAndVerify(m.name); set({ phase: 'ready', step: null, error: null }); return; } catch (e) {
+        try { await ensureRuntime(largeRuntime); await startAndVerify(m.name); set({ phase: 'ready', step: null, error: null }); return; } catch (e) {
           lastFailure = e;
           if (RUNTIME_INSTALL.has(e.kind)) throw e;
           await runtime.stop?.();
@@ -104,7 +107,8 @@ export function createSetup({
       }
 
       // 2. Nothing usable on this computer. Downloading is automatic only on a first setup, or when the customer asked for it.
-      if (!download) {
+      // Also proposed (never downloaded unasked) when every model already here is too large for this computer.
+      if (!download && !(propose && ((cached.length === 0 && !last) || (cached.length > 0 && usable.length === 0)))) {
         throw new Error(cached.length === 0 ? 'No AI model is set up on this computer yet.'
           : oversized === cached.length ? 'The AI model on this computer needs more memory than is free right now. Close some apps and try again, or choose a smaller model.'
             : `Your AI model could not be started${lastFailure ? ` (${lastFailure.message})` : ''}.`);
@@ -112,19 +116,23 @@ export function createSetup({
       if (!recommend || !machine) throw new Error('This computer could not be checked, so no model was chosen.');
       set({ phase: 'selecting', step: 'Choosing the best model for this computer', model: null });
       const rec = await recommend({ machine, installed: cached });
-      if (rec.models.length === 0) throw new Error(rec.offline ? 'Badgr needs an internet connection once to download your first AI model. Connect, then try again.' : 'No model fits the memory that is free on this computer right now. Close some apps and try again.');
+      if (rec.models.length === 0) throw new Error(rec.offline ? 'Badgr needs an internet connection once to download your first AI model. Connect, then try again.' : rec.smallest ? noFitMessage(machine, rec.smallest) : 'No model fits the memory that is free on this computer right now. Close some apps and try again.');
       const limit = allowanceBytes();
       const free = machine.disk?.freeBytes ?? null;
-      const fitsAllowance = rec.models.filter((m) => m.fit === 'fits' && (m.sizeBytes ?? 0) <= limit);
+      // A tight fit (which starting a model allows) is taken only when nothing fits comfortably.
+      const enough = rec.models.some((m) => m.fit === 'fits') ? 'fits' : 'tight';
+      const fitsAllowance = rec.models.filter((m) => m.fit === enough && (m.sizeBytes ?? 0) <= limit);
       const needsDisk = (m) => Math.round((m.sizeBytes ?? 0) * 1.05) + DISK_MARGIN_BYTES;
       const fitsDisk = (m) => m.installed || free === null || needsDisk(m) <= free;
       let candidates = fitsAllowance.filter(fitsDisk);
       if (candidates.length === 0) {
-        const smallestOk = rec.models.filter((m) => m.fit === 'fits').sort((a, b) => (a.sizeBytes ?? 0) - (b.sizeBytes ?? 0))[0];
+        const smallestOk = rec.models.filter((m) => m.fit === enough).sort((a, b) => (a.sizeBytes ?? 0) - (b.sizeBytes ?? 0))[0];
         throw new Error(fitsAllowance.length > 0 && free !== null && smallestOk
           ? `There is not enough free disk space. The smallest model that fits needs about ${gb(needsDisk(smallestOk))} and ${gb(free)} is free. Free up some space and try again.`
           : `The models that fit this computer are larger than the ${gb(limit)} Badgr downloads by itself. Choose a model yourself in Models.`);
       }
+      // A first launch only proposes: the person approves the download before anything is fetched, the runtime included.
+      if (!download) { const [first] = candidates; set({ phase: 'approval', step: null, model: first.name, sizeBytes: first.sizeBytes, runtimeBytes: (await pendingRuntimeBytes?.(machine)) ?? null }); return; }
       let ceiling = Infinity;
       let spent = 0;   // bytes this run has already committed to downloads, kept even for a model removed after it failed to start
       while (candidates.length > 0 && attempts < MAX_MODEL_ATTEMPTS) {
@@ -133,7 +141,7 @@ export function createSetup({
         set({ attempts, model: pick.name, sizeBytes: pick.sizeBytes, contextTokens: pick.contextTokens, step: 'Compatible model selected' });
         let downloaded = false;
         try {
-          await ensureRuntime();
+          await ensureRuntime(largeRuntime);
           if (!pick.installed) {
             spent += pick.sizeBytes ?? 0;
             set({ phase: 'downloading', step: 'Downloading your AI model', downloadedBytes: spent });
@@ -178,10 +186,10 @@ export function createSetup({
      * Starts (or joins) the zero-configuration setup. `download: false` restores a cached model only (a restart, which must work
      * offline); true may also download one. `last` is the model that worked before; it is tried first.
      */
-    auto({ download = true, last = null } = {}) {
+    auto({ download = true, last = null, propose = false, largeRuntime = false } = {}) {
       if (job) return job;
       state = { phase: 'starting', model: null, error: null, step: 'Starting' };
-      job = runAuto({ download, last }).finally(() => { job = null; });
+      job = runAuto({ download, last, propose, largeRuntime }).finally(() => { job = null; });
       return job;
     },
   };

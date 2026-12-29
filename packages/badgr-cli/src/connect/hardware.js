@@ -1,5 +1,6 @@
 import { tryExec } from './context.js';
 import { detectGpus } from '../gpuDoctor/gpuInfo.js';
+import { macDisplays, listAdapters } from '../sharedGpuDetect.js';
 
 const GB = 1024 ** 3;
 
@@ -31,31 +32,11 @@ export function parseVmStat(text) {
 }
 
 function macGpus(profile, appleSilicon, memTotal) {
-  const list = profile?.SPDisplaysDataType;
-  if (!Array.isArray(list)) return [];
-  return list.map((g) => {
-    const name = g.sppci_model || g._name || null;
-    const vendorText = String(g.spdisplays_vendor || '');
-    const apple = appleSilicon === true && /apple/i.test(name || vendorText);
-    let kind = null;
-    let bytes = null;
-    if (apple) {
-      kind = 'unified';
-      bytes = memTotal; // shares system memory: reported as the pool, not as dedicated VRAM
-    } else if (g.spdisplays_vram) {
-      kind = 'dedicated';
-      bytes = parseSize(g.spdisplays_vram);
-    } else if (g.spdisplays_vram_shared) {
-      kind = 'shared';
-      bytes = parseSize(g.spdisplays_vram_shared);
-    }
-    return {
-      vendor: apple ? 'apple' : (/nvidia/i.test(vendorText) ? 'nvidia' : /amd|ati/i.test(vendorText) ? 'amd' : /intel/i.test(vendorText) ? 'intel' : null),
-      name,
-      cores: intOrNull(g.sppci_cores),
-      memoryKind: kind,
-      memoryBytes: bytes,
-    };
+  return macDisplays(profile).map((g) => {
+    const apple = appleSilicon === true && g.vendor === 'apple';
+    // Apple silicon shares system memory: reported as the pool, not as dedicated VRAM.
+    const [kind, bytes] = apple ? ['unified', memTotal] : g.vramBytes !== null ? ['dedicated', g.vramBytes] : g.sharedBytes !== null ? ['shared', g.sharedBytes] : [null, null];
+    return { vendor: apple ? 'apple' : g.vendor === 'apple' ? null : g.vendor, name: g.name, cores: g.cores, memoryKind: kind, memoryBytes: bytes };
   });
 }
 
@@ -134,6 +115,13 @@ export function detectDevice(ctx) {
     ...base,
     diskFreeBytes: diskFree(ctx),
   };
+}
+
+/** Adds GPUs that nvidia-smi and rocm-smi cannot see (Intel, AMD without ROCm), so none is reported as missing. */
+export async function withAllGpus(ctx, device) {
+  if (ctx.platform === 'darwin' || device.gpus.length) return device;
+  const found = await (ctx.listAdapters || listAdapters)(ctx.platform);
+  return { ...device, gpus: found.map((g) => ({ vendor: g.vendor, name: g.name, cores: null, memoryKind: g.integrated ? 'shared' : g.memoryTotalMb ? 'dedicated' : null, memoryBytes: g.memoryTotalMb ? g.memoryTotalMb * 1024 ** 2 : null })) };
 }
 
 export function formatBytes(n) {

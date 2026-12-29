@@ -20,6 +20,11 @@ import { runTaskCheck } from '../src/taskCheck.js';
 import { createLocalServer } from '../src/server.js';
 import { OllamaClient } from '../src/ollama.js';
 
+// The R5 stand-in sandbox runs the model's code with a real Python 3 on this computer. Where there is none (a plain Windows machine),
+// the tests that need one are reported as skipped, with the reason, instead of failing. They are not weakened: with Python 3 they run in full.
+const PYTHON = ['python3', 'python'].find((c) => { const r = spawnSync(c, ['-c', 'import sys; print(sys.version_info[0])'], { encoding: 'utf8' }); return r.status === 0 && r.stdout.trim() === '3'; });
+const itWithPython = PYTHON ? it : it.skip;
+
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const dirs = [];
@@ -349,7 +354,7 @@ describe('R5 approval through the real server', () => {
     const codeSandbox = {
       available: async () => standIn,
       installPortable: async () => { installs++; if (sandboxOver.failInstall) throw new RuntimeDownloadError('offline'); standIn = { ok: true, reason: '', via: 'portable' }; },
-      run: async ({ code }) => { ran++; const r = spawnSync('python3', ['-I', '-c', code], { encoding: 'utf8', timeout: 10000 }); return { ok: true, stdout: r.stdout, stderr: r.stderr, exitCode: r.status, timedOut: false }; },
+      run: async ({ code }) => { ran++; const r = spawnSync(PYTHON, ['-I', '-c', code], { encoding: 'utf8', timeout: 10000 }); return { ok: true, stdout: r.stdout, stderr: r.stderr, exitCode: r.status, timedOut: false }; },
     };
     const dir = mk('bl-srv-');
     app = createLocalServer({ configDir: dir, ollama: new OllamaClient(`http://127.0.0.1:${server.address().port}`), detect: async () => ({ ...MACHINE }), codeSandbox, searchHealthOnStart: false });
@@ -373,7 +378,7 @@ describe('R5 approval through the real server', () => {
     expect((await call('/api/local-test', { task: 'coding', approved: 'yes' })).status).toBe(409);
     expect({ installs, ran }).toEqual({ installs: 0, ran: 0 });
   });
-  it('with approval it downloads once, runs the check and saves the setup; the next check does not download again', async () => {
+  itWithPython('with approval it downloads once, runs the check and saves the setup; the next check does not download again', async () => {
     await boot();
     const r = await (await call('/api/local-test', { task: 'coding', approved: true })).json();
     expect(r).toMatchObject({ saved: true, result: { status: 'passed', passed: 3 } });

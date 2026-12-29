@@ -38,11 +38,18 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const page = await browser.newPage({ viewport: { width: 1100, height: 1500 }, deviceScaleFactor: 1 });
 const errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
 await page.goto(base);
-await page.click('nav button:has-text("Models")');
+await page.click('#sec-models > summary'); await page.click('#model-check > summary');
 await page.locator('#local-setup').waitFor();
 const card = page.locator('#local-setup');
 assert.match(await card.innerText(), /Not checked/);
 assert.match(await card.innerText(), /Images and video are not supported/);
+// Chat is the default task: both buttons are labelled, and its check completes.
+assert.deepEqual(await page.locator('#local-setup button[aria-pressed]').allInnerTexts(), ['Chat', 'Coding']);
+assert.match(await card.innerText(), /Task\s+Chat/);
+await page.click('#run-check');
+await page.waitForFunction(() => /3 of 3 small chat tasks passed/.test(document.querySelector('#local-setup')?.innerText ?? ''), null, { timeout: 60000 });
+assert.deepEqual(errs, []);
+console.log('chat check: OK');
 await page.click('#local-setup button:has-text("Coding")');
 await page.waitForFunction(() => document.querySelector('#local-setup button[aria-pressed="true"]')?.textContent === 'Coding');
 // On a computer without the native sandbox the isolated Python runtime is offered first: the size is shown, the button says so, and
@@ -64,7 +71,7 @@ await page.waitForFunction(() => /Coder/.test(document.querySelector('#recommend
 assert.doesNotMatch(await page.locator('#recommended-models').innerText(), /Qwen2\.5-7B-Instruct-GGUF/);
 console.log('coding recommendations: OK');
 await page.screenshot({ path: process.argv[2] || path.join(os.tmpdir(), 'badgr-local-setup-card.png'), clip: undefined, fullPage: false });
-await page.reload(); await page.click('nav button:has-text("Models")'); await page.locator('#local-setup').waitFor();
+await page.reload(); await page.click('#sec-models > summary'); await page.click('#model-check > summary'); await page.locator('#local-setup').waitFor();
 await page.waitForFunction(() => /3 of 3 small coding tasks passed/.test(document.querySelector('#local-setup')?.innerText ?? ''));
 await page.waitForFunction(() => /Coder/.test(document.querySelector('#recommended-models')?.innerText ?? ''), null, { timeout: 15000 });
 await page.click('#local-setup button:has-text("Chat")');

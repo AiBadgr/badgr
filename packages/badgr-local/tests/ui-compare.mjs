@@ -43,7 +43,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const ctx = await browser.newContext({ viewport: { width: 1100, height: 1500 }, acceptDownloads: true });
 const page = await ctx.newPage();
 const errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
-await page.goto(base); await page.click('nav button:has-text("Models")'); await page.locator('#local-setup').waitFor();
+await page.goto(base); await page.click('#sec-models > summary'); await page.click('#model-check > summary'); await page.locator('#local-setup').waitFor();
 assert.equal(await page.locator('#share-result').count(), 0);                      // nothing to share before a check has passed
 assert.equal(await page.locator('#try-another').isDisabled(), true);
 await page.click('#run-check');

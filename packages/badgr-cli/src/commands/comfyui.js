@@ -25,6 +25,9 @@
  * ComfyUI's input/ directory under its file name before the workflow runs, so
  * the workflow's LoadImage-style node must reference that exact name.
  *
+ * A hosted ComfyUI always requires the key this command prints. In a browser, open <url>/?token=<key> once.
+ * (--endpoint-key additionally stops the deployment if the server did not apply the key.)
+ *
  * --min-vram <GB> declares the GPU memory the workflow needs (e.g. a video
  * model). It only raises the floor; an explicit --gpu pin is never swapped.
  *
@@ -35,6 +38,7 @@
  */
 import { printDuplicateServe } from '../duplicateServe.js';
 import { startupTimeoutError } from '../startupTimeout.js';
+import { randomBytes } from 'crypto';
 import { readFileSync, existsSync } from 'fs';
 import path from 'path';
 import { ensureBadgrReady } from '../onboarding.js';
@@ -47,6 +51,7 @@ import { BLESSED_COMFY_WORKFLOWS } from '../catalog.js';
 import { parseEnvFlag } from '../envFlag.js';
 import { pollJobUntilTerminal, renderJobClosingBlock, stage as _stage, stageDone as _stageDone, writeBlock as _writeBlock, clearBlock as _clearBlock, renderLiveBlock as _renderLiveBlock, printFailureClass as _printFailureClass, printCapacityPreview, formatTierLabel } from '../progress.js';
 import { resolveTargetNodeId } from './node.js';
+import { stopUnkeyedDeployment } from '../unkeyed.js';
 
 const TERMINAL_FAILURE_STATUSES = new Set(['failed', 'stopped', 'teardown_unconfirmed']);
 
@@ -202,6 +207,7 @@ export function parseComfyuiArgs(args) {
     if (a === '--no-wait')     { flags.noWait = true; i++; continue; }
     if (a === '--check-nodes') { flags.checkNodes = args[++i]; i++; continue; }
     if (a === '--models') { flags.models = args[++i]; i++; continue; }
+    if (a === '--endpoint-key') { flags.endpointKey = true; i++; continue; }
     if (a === '--min-vram')    { flags.minVram = parseInt(args[++i], 10); i++; continue; }
     if (a === '--input-file' || a === '--input-image') {
       if (!flags.inputFiles) flags.inputFiles = [];
@@ -226,7 +232,7 @@ export function parseComfyuiArgs(args) {
 // line and status block as every other launch path (see serve.js's
 // waitForEndpoint), so ComfyUI doesn't read as a different UX than vLLM.
 async function waitForComfyUI(endpointUrl, depId, config, chalk, costCtx = {}) {
-  const { costPerHour = 0, stageLine = '' } = costCtx;
+  const { costPerHour = 0, stageLine = '', headers = {} } = costCtx;
   const startMs  = Date.now();
   const deadline = startMs + WAIT_TIMEOUT_MS;
   let blockLines = 0;
@@ -248,7 +254,7 @@ async function waitForComfyUI(endpointUrl, depId, config, chalk, costCtx = {}) {
     } catch {}
 
     try {
-      const res = await fetch(`${endpointUrl}${HEALTH_PATH}`, { signal: AbortSignal.timeout(8000) });
+      const res = await fetch(`${endpointUrl}${HEALTH_PATH}`, { headers, signal: AbortSignal.timeout(8000) });
       if (res.ok) {
         if (blockLines > 0) { _clearBlock(blockLines); blockLines = 0; }
         return { ready: true, timedOut: false, depFailed: false };
@@ -266,13 +272,13 @@ async function waitForComfyUI(endpointUrl, depId, config, chalk, costCtx = {}) {
   return { ready: false, timedOut: true, depFailed: false };
 }
 
-async function validateComfyNodes(endpointUrl, nodeList, chalk) {
+async function validateComfyNodes(endpointUrl, nodeList, chalk, headers = {}) {
   const nodes = nodeList.split(',').map(n => n.trim()).filter(Boolean);
   if (!nodes.length) return;
   const objectInfoUrl = endpointUrl.replace(/\/v1\/?$/, '') + '/object_info';
   console.log(chalk.dim(`\n  Checking custom nodes via ${objectInfoUrl}…`));
   try {
-    const res = await fetch(objectInfoUrl, { signal: AbortSignal.timeout(15_000) });
+    const res = await fetch(objectInfoUrl, { headers, signal: AbortSignal.timeout(15_000) });
     if (!res.ok) { console.log(chalk.yellow(`  ⚠ Could not verify nodes (HTTP ${res.status})`)); return; }
     const available = await res.json();
     const found   = nodes.filter(n => Object.prototype.hasOwnProperty.call(available, n));
@@ -663,8 +669,19 @@ export async function comfyuiCommand(config, args, chalk) {
   if (!_targetResolved.ok) { process.exitCode = 1; return; }
   const targetNodeId = _targetResolved.nodeId;
 
+  // A hosted ComfyUI only answers calls carrying this key. Generated here so a launch that outlasts this command
+  // still has a key to print. Your own node (--target) is not keyed.
+  const clientEndpointKey = !targetNodeId ? `bge_${randomBytes(32).toString('base64url')}` : null;
+  const keyHeaders = clientEndpointKey ? { Authorization: `Bearer ${clientEndpointKey}` } : {};
+  if (flags.endpointKey && targetNodeId) {
+    console.error(chalk.red('\n  ✗ --endpoint-key is not available with --target. Nothing was started.\n'));
+    process.exitCode = 1;
+    return;
+  }
+
   function buildBody(tierOverride) {
     return {
+      ...(clientEndpointKey ? { endpoint_api_key: clientEndpointKey } : {}),
       image:              COMFYUI_IMAGE,
       gpu,
       gpu_count:          1,
@@ -710,6 +727,7 @@ export async function comfyuiCommand(config, args, chalk) {
   }
 
   let dep;
+  let adopted = false;
   const launchStartedMs = Date.now();
   try {
     dep = await callWithFallback(
@@ -729,6 +747,7 @@ export async function comfyuiCommand(config, args, chalk) {
       if (recovered) {
         console.log(chalk.yellow(`\n  ⏳ Still provisioning after the CLI wait window — launch continues server-side as ${recovered.deployment_id}.\n`));
         dep = await waitForAdoptedEndpointUrl(config, recovered);
+        adopted = true;
       }
     }
     if (!dep) {
@@ -738,7 +757,22 @@ export async function comfyuiCommand(config, args, chalk) {
     }
   }
 
+  // A server that does not apply the key leaves this ComfyUI open to anyone with its address.
+  const keyApplied = Boolean(clientEndpointKey) && (adopted || Boolean(dep.endpoint_api_key));
+  if (clientEndpointKey && !keyApplied) {
+    if (flags.endpointKey) {
+      await stopUnkeyedDeployment(config, dep.deployment_id, chalk);
+      return;
+    }
+    console.log(chalk.yellow('  This server did not apply an endpoint key: anyone with the address can use this ComfyUI.'));
+  }
+  if (keyApplied) {
+    console.log(`  ${chalk.bold('API key:')}      ${chalk.yellow(clientEndpointKey)}`);
+    console.log(chalk.dim('    Shown once. Send it as Authorization: Bearer <key>. In a browser, open <url>/?token=<key> once.'));
+  }
+
   addDeployment({
+    ...(keyApplied ? { endpointKey: clientEndpointKey } : {}),
     id:            dep.deployment_id,
     type:          'endpoint',
     gpu:           dep.gpu_type,
@@ -797,7 +831,7 @@ export async function comfyuiCommand(config, args, chalk) {
   } else {
     const stageLine = _stage(healthStageN, STAGE_TOTAL, 'Checking health...');
     const result = await waitForComfyUI(endpointUrl, dep.deployment_id, config, chalk, {
-      costPerHour: dep.cost_per_hour || 0, stageLine,
+      costPerHour: dep.cost_per_hour || 0, stageLine, headers: keyHeaders,
     });
 
     if (result.depFailed) {
@@ -821,7 +855,7 @@ export async function comfyuiCommand(config, args, chalk) {
   }
 
   if (flags.checkNodes && endpointReady) {
-    await validateComfyNodes(endpointUrl, flags.checkNodes, chalk);
+    await validateComfyNodes(endpointUrl, flags.checkNodes, chalk, keyHeaders);
   }
 
   updateReceipt(rcptId, {

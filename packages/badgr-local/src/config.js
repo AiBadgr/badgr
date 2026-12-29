@@ -25,7 +25,7 @@ export const FEATURE_DEFAULTS = Object.freeze({
 export const DEFAULT_SETTINGS = Object.freeze({
   features: FEATURE_DEFAULTS,
   logRequests: true, maxLogEntries: 1000, remoteAccess: false, port: 11435,
-  lastWorkingModel: '', task: 'chat', autoDownloadLimitGb: 10,   // the model that last answered a real request; the most Badgr downloads by itself on first launch
+  lastWorkingModel: '', lastUncensoredModel: '', lastWorkingTask: '', task: 'chat', autoDownloadLimitGb: 10,   // the model that last answered a real request; the most Badgr downloads by itself on first launch
   searxngUrl: '', workspaceFolder: '', pageReaderPrompt: '', capabilityHosts: {}, extensionsEnabled: false, automaticCapabilities: true, localTimeoutMs: 120000, fallback: DEFAULT_FALLBACK, hosted: DEFAULT_HOSTED,
 });
 
@@ -109,11 +109,12 @@ export class ClientStore {
   }
 
   /** Returns the new client and its key. The key is shown once and cannot be recovered. */
-  create(label) {
+  /** A `localOnly` key can only ever be answered by models on this computer: never a backup provider, hosted tools or a cloud model. */
+  create(label, { localOnly = false } = {}) {
     const clean = String(label ?? '').trim().slice(0, 80);
     if (!clean) throw new Error('A name is required.');
     const key = `bl_${crypto.randomBytes(24).toString('base64url')}`;
-    const client = { id: `client_${crypto.randomBytes(6).toString('hex')}`, label: clean, prefix: key.slice(0, 7), hash: sha(key).toString('hex'), createdAt: new Date().toISOString(), revokedAt: null };
+    const client = { id: `client_${crypto.randomBytes(6).toString('hex')}`, label: clean, prefix: key.slice(0, 7), hash: sha(key).toString('hex'), createdAt: new Date().toISOString(), revokedAt: null, ...(localOnly ? { localOnly: true } : {}) };
     this.data.clients.push(client);
     writePrivate(this.file, this.data);
     return { client: this.#public(client), key };
@@ -142,7 +143,7 @@ export class ClientStore {
   }
 
   #public(c) {
-    return { id: c.id, label: c.label, prefix: c.prefix, createdAt: c.createdAt, revokedAt: c.revokedAt };
+    return { id: c.id, label: c.label, prefix: c.prefix, createdAt: c.createdAt, revokedAt: c.revokedAt, ...(c.localOnly ? { localOnly: true } : {}) };
   }
 }
 
@@ -218,8 +219,10 @@ export class SettingsStore {
       } else if (k === 'hosted') {
         next[k] = checkHosted(v, this.value.hosted);
         continue;
-      } else if (k === 'lastWorkingModel') {
-        if (typeof v !== 'string' || v.length > 200 || /\s/.test(v)) throw new Error('lastWorkingModel must be a model name without spaces.');
+      } else if (k === 'lastWorkingModel' || k === 'lastUncensoredModel') {
+        if (typeof v !== 'string' || v.length > 200 || /\s/.test(v)) throw new Error(k + ' must be a model name without spaces.');
+      } else if (k === 'lastWorkingTask') {
+        if (!['', 'coding', 'reasoning', 'general'].includes(v)) throw new Error('lastWorkingTask must be coding, reasoning, general or empty.');
       } else if (k === 'task') {
         if (v !== 'chat' && v !== 'coding') throw new Error('task must be chat or coding.');
       } else if (k === 'autoDownloadLimitGb') {

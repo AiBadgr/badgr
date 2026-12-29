@@ -1,11 +1,13 @@
 /**
  * Local machine detection. Every value is read from the operating system or from nvidia-smi. A value that cannot
- * be read is null (shown as unavailable), never zero, and a machine with no NVIDIA GPU reports no GPUs.
+ * be read is null (shown as unavailable), never zero. Every vendor's GPU is listed (gpuDetect.js); whether the runtime can use one
+ * is a separate fact (`accelerated`).
  */
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { detectAdapters, mergeAdapters, vendorOf, isIntegrated } from './gpuDetect.js';
 
 const QUERY = 'name,memory.total,memory.used,utilization.gpu,temperature.gpu,driver_version,power.draw,power.limit';
 
@@ -99,14 +101,59 @@ export async function detectDiskFree(dir, { statfs = fs.statfs } = {}) {
   return null;
 }
 
-export async function detectMachine({ exec = defaultExec, osModule = os, readFile, diskPath = null, statfs, acceleration = null } = {}) {
+/** Cards with their own memory that the runtime is, or may be, using. */
+export const dedicatedGpus = (machine) => (machine?.gpus ?? []).filter((g) => !g.integrated && g.vendor !== 'apple' && g.accelerated !== false);
+/** Whether models run on a graphics card with its own memory. */
+export const usesGpuCard = (machine) => machine?.runtimeAcceleration === 'gpu' && machine?.accelerator !== 'apple-silicon' && dedicatedGpus(machine).length > 0;
+
+/** One plain line: what a model runs on here, and any GPU that was found but is not used. */
+export function describeCompute(machine) {
+  const gpus = machine?.gpus ?? [];
+  const label = (g) => `${g.name}${g.integrated ? ' (built in, shared memory)' : g.memoryTotalMb ? ` (${Math.round(g.memoryTotalMb / 1024)} GB VRAM)` : ''}`;
+  const used = gpus.filter((g) => g.accelerated);
+  const unused = gpus.filter((g) => g.accelerated === false);
+  const found = unused.length ? ` Detected but not used: ${unused.map(label).join(', ')}.` : '';
+  if (machine?.runtimeAcceleration === 'cpu') return `Runs on: CPU.${gpus.length ? found : ' No GPU detected.'}${machine.backendNote ? ` ${machine.backendNote}` : ''}`;
+  if (used.length) return `Runs on: ${machine.backend} with ${used.map(label).join(', ')}.${found}`;
+  return gpus.length ? `GPU: ${gpus.map(label).join(', ')}.` : 'No GPU detected.';
+}
+
+/** Marks each detected GPU with whether the runtime lists it. A GPU the runtime lists but the system did not is added. */
+export function markAccelerated(gpus, acceleration) {
+  if (acceleration === undefined) return gpus.map((g) => ({ ...g, accelerated: null }));
+  if (acceleration.kind === 'cpu') return gpus.map((g) => ({ ...g, accelerated: false }));
+  if (!acceleration.devices) return gpus.map((g) => ({ ...g, accelerated: null }));
+  const left = [...acceleration.devices];
+  const out = gpus.map((g) => {
+    const i = left.findIndex((d) => vendorOf(d.name) === g.vendor);
+    if (i < 0) return { ...g, accelerated: false };
+    const [d] = left.splice(i, 1);
+    const generic = !g.name || / GPU$/.test(g.name);
+    const name = generic ? d.name : g.name;
+    const integrated = generic ? isIntegrated({ vendor: g.vendor, name, memoryTotalMb: g.memoryTotalMb, slot: null }) : g.integrated;
+    return { ...g, name, integrated, memoryTotalMb: g.memoryTotalMb ?? (integrated ? null : d.totalMb), accelerated: true };
+  });
+  for (const d of left) {
+    const vendor = vendorOf(d.name);
+    const integrated = isIntegrated({ vendor, name: d.name });
+    out.push({ name: d.name, vendor, integrated, memoryTotalMb: integrated ? null : d.totalMb, memoryUsedMb: null, accelerated: true });
+  }
+  return out.sort((a, b) => Number(b.accelerated) - Number(a.accelerated) || Number(a.integrated) - Number(b.integrated));
+}
+
+export async function detectMachine({ exec = defaultExec, osModule = os, readFile, diskPath = null, statfs, acceleration = null, fsImpl = exec === defaultExec ? fs : null, adapters = detectAdapters } = {}) {
   const cpus = osModule.cpus();
-  const gpus = await detectGpus(exec);
+  const nvidia = await detectGpus(exec);
   const platform = osModule.platform();
   const arch = osModule.arch();
+  const found = platform === 'linux' && !fsImpl ? [] : await adapters({ platform, exec, ...(fsImpl ? { fsImpl } : {}) });
+  const asked = acceleration ? await acceleration() : undefined;   // 'gpu' | 'cpu', or runtimeBackend()'s answer; undefined: not asked
+  const runtime = typeof asked === 'string' ? { kind: asked } : asked;
+  const gpus = markAccelerated(mergeAdapters(nvidia, found), runtime);
   let accelerator = 'none';
-  if (gpus.length > 0) accelerator = 'nvidia';
-  else if (platform === 'darwin' && arch === 'arm64') accelerator = 'apple-silicon';
+  if (platform === 'darwin' && arch === 'arm64') accelerator = 'apple-silicon';
+  else if (nvidia.length > 0) accelerator = 'nvidia';
+  else accelerator = gpus.find((g) => !g.integrated && g.vendor !== 'nvidia')?.vendor ?? 'none';   // an NVIDIA card nvidia-smi cannot read has no working driver
   const totalBytes = osModule.totalmem() || null;
   const freeBytes = osModule.freemem() ?? null;
   const reported = await detectAvailableMemory({ exec, osModule, readFile });
@@ -118,8 +165,10 @@ export async function detectMachine({ exec = defaultExec, osModule = os, readFil
     release: osModule.release(),
     arch,
     cpu: { model: cpus[0]?.model?.trim() || null, cores: cpus.length || null },
-    memory: { totalBytes, freeBytes, availableBytes },
-    runtimeAcceleration: acceleration ? await acceleration() : undefined,   // 'gpu' | 'cpu': what the installed llama-server can use (undefined: not asked)
+    memory: { totalBytes, freeBytes, availableBytes, unified: accelerator === 'apple-silicon' },
+    runtimeAcceleration: runtime?.kind,   // what the installed llama-server can use
+    backend: runtime?.backend ?? null,
+    backendNote: runtime?.note ?? null,
     disk: { freeBytes: diskPath ? await detectDiskFree(diskPath, statfs ? { statfs } : undefined) : null },
     gpus,
     accelerator,

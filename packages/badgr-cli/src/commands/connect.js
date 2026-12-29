@@ -12,7 +12,7 @@ import { callApi } from '../api.js';
 import { ensureLoggedInReady } from '../onboarding.js';
 import { makeContext } from '../connect/context.js';
 import { ensureIdentity, findExistingNodes, findSupplier, readIdentity } from '../connect/device.js';
-import { installSupplier } from '../connect/supply.js';
+import { disclosure, installSupplier, releasedImage, removeSupplier, NO_RELEASE } from '../connect/supply.js';
 import { nodeCommand } from './node.js';
 
 async function accountLabel() {
@@ -29,14 +29,33 @@ async function accountLabel() {
 async function connectSupply(args, chalk, deps) {
   const config = await (deps.login || ensureLoggedInReady)(loadConfig(), chalk);
   const ctx = deps.device?.ctx || makeContext();
+  if (args.includes('--remove')) {
+    try {
+      await removeSupplier(ctx, config, deps.api || callApi, { notify: (message) => console.log(chalk.dim(`  ${message}`)) });
+      console.log(chalk.green('  ✓ Supplier setup removed. Earnings history stays on your account.'));
+    } catch (err) {
+      console.error(chalk.red(`  Removal did not finish: ${err.message}`));
+      console.error(chalk.red('  Run badgr connect supply --remove again.'));
+      process.exitCode = 1;
+    }
+    return;
+  }
   const existing = readIdentity(ctx);
   const supplier = findSupplier(ctx, existing?.worker_id);
   if (!supplier || supplier.worker_id.startsWith("connect_")) {
+    const image = deps.image === undefined ? releasedImage() : deps.image;
+    // An existing install can still be linked without a release; a new one cannot.
+    if (!image && !supplier) {
+      console.error(chalk.red(`  ${NO_RELEASE}`));
+      process.exitCode = 1;
+      return;
+    }
+    if (image) console.log(`\n${disclosure(ctx, image)}\n`);
     let consent = args.includes('--accept-supplier-terms');
     if (!consent && process.stdin.isTTY && process.stdout.isTTY) {
-      const { confirm } = await import('@inquirer/prompts');
+      const { confirm } = deps.prompts || await import('@inquirer/prompts');
       consent = await confirm({
-        message: 'Allow this device to execute paid Badgr jobs under the supplier terms at https://aibadgr.com/earn?',
+        message: 'Install this and allow this device to run paid Badgr jobs under the supplier terms at https://aibadgr.com/earn?',
         default: false,
       });
     }
@@ -46,7 +65,7 @@ async function connectSupply(args, chalk, deps) {
       return;
     }
     if (ctx.platform === 'darwin' && await connectDevice([], chalk, { ...deps.device, ctx })) return;
-    const identity = await installSupplier(ctx, config, deps.api || callApi);
+    const identity = await installSupplier(ctx, config, deps.api || callApi, { image, notify: (message) => console.log(chalk.dim(`  ${message}`)) });
     console.log(chalk.green(`  ✓ Linked supplier worker ${identity.worker_id} to device ${identity.device_id}`));
     return;
   }

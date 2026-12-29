@@ -6,48 +6,44 @@
 <title>Badgr Local</title>
 <link rel="icon" type="image/png" href="/logo.png">
 <style>
-  :root { color-scheme: dark; --bg:#07080c; --panel:#0d0f15; --raised:#12151d; --line:#1b1f2a; --line2:#272c3a; --text:#e9ebf1; --mute:#7c8396; --dim:#9aa1b3; --accent:#4c8dff; --accent2:#2f6fe4; --good:#34d399; }
+  :root { color-scheme: dark; --bg:#020618; --panel:#0f172b; --raised:#1d293d; --line:#1d293d; --line2:#314158; --text:#e2e8f0; --mute:#62748e; --dim:#90a1b9; --accent:#2b7fff; --accent2:#155dfc; --good:#34d399; }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
-  body { margin: 0; background: radial-gradient(1200px 500px at 50% -120px, #0f1630 0%, var(--bg) 60%) no-repeat, var(--bg); color: var(--text); font: 15.5px/1.55 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; min-height: 100vh; }
-  header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 1.75rem; padding: 0.7rem 1.75rem; background: rgba(7,8,12,0.82); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15.5px/1.55 Arial, Helvetica, sans-serif; -webkit-font-smoothing: antialiased; min-height: 100vh; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 1.75rem; padding: 0.7rem 1.75rem; background: rgba(15,23,43,0.92); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
   header h1 { font-size: 17px; margin: 0; font-weight: 700; letter-spacing: -0.02em; display: flex; align-items: center; gap: 0.55rem; }
-  header h1::before { content: ""; width: 22px; height: 22px; border-radius: 6px; background: url(/logo.png) center / contain no-repeat; box-shadow: 0 0 18px rgba(76,141,255,0.45); }
+  header h1::before { content: ""; width: 22px; height: 22px; border-radius: 6px; background: url(/logo.png) center / contain no-repeat; box-shadow: 0 0 18px rgba(43,127,255,0.45); }
   nav { display: flex; gap: 0.2rem; }
-  nav button { background: transparent; border: 0; color: var(--mute); padding: 0.42rem 0.95rem; border-radius: 999px; font: inherit; font-weight: 500; cursor: pointer; transition: color .15s, background .15s; }
+  nav button { white-space: nowrap; background: transparent; border: 0; color: var(--dim); padding: 0.42rem 0.95rem; border-radius: 8px; font: inherit; font-weight: 500; cursor: pointer; transition: color .15s, background .15s; }
   nav button:hover { color: var(--text); }
-  nav button[aria-selected="true"] { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--line2); }
+  nav button[aria-selected="true"] { background: #162456; color: #8ec5ff; }
   #hdr-status { margin-left: auto; display: inline-flex; align-items: center; gap: 0.5rem; font-size: 12.5px; color: var(--dim); }
   #hdr-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--mute); }
   #hdr-status.up { color: var(--text); } #hdr-status.up::before { background: var(--good); box-shadow: 0 0 0 3px rgba(52,211,153,0.16); animation: pulse 2.4s ease-in-out infinite; }
   @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(52,211,153,0.04); } }
-  #subnav { max-width: 62rem; margin: 1rem auto 0 !important; padding: 0 1rem !important; gap: 0.35rem; }
-  #subnav button { background: transparent; border: 1px solid transparent; color: var(--mute); border-radius: 999px; padding: 0.3rem 0.8rem; font: inherit; font-size: 13px; cursor: pointer; }
-  #subnav button:hover { color: var(--text); }
-  #subnav button[aria-selected="true"] { background: var(--raised); color: var(--text); border-color: var(--line2); }
   nav button:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   main { max-width: 62rem; margin: 0 auto; padding: 1.25rem 1rem 5rem; display: grid; gap: 1rem; }
-  section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 1.15rem 1.35rem; }
+  section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 1.15rem 1.35rem; }
   h2 { font-size: 14px; margin: 0 0 0.7rem; color: var(--text); font-weight: 600; letter-spacing: -0.01em; }
   .muted { color: var(--mute); } .sub { color: var(--dim); }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; }
   .k { font-size: 11.5px; color: var(--mute); } .v { font-size: 15px; font-weight: 600; }
   table { width: 100%; border-collapse: collapse; } th { text-align: left; color: var(--mute); font-weight: 500; font-size: 12px; padding: 0.3rem 0.5rem 0.4rem 0; } td { padding: 0.55rem 0.5rem 0.55rem 0; border-top: 1px solid var(--line); color: var(--text); vertical-align: top; }
-  button.act, a.act { background: var(--accent2); color: #fff; border: 1px solid transparent; border-radius: 999px; padding: 0.34rem 0.9rem; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background .15s, transform .1s; }
+  button.act, a.act { background: var(--accent2); color: #fff; border: 1px solid transparent; border-radius: 8px; padding: 0.34rem 0.9rem; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background .15s, transform .1s; }
   a.act { display: inline-block; text-decoration: none; }
-  button.act:hover, a.act:hover { background: var(--accent); } button.act:active { transform: scale(0.97); }
+  button.act:hover, a.act:hover { background: #1447e6; } button.act:active { transform: scale(0.97); }
   button.act.danger { background: transparent; border-color: #5b2227; color: #f3999f; } button.act.danger:hover { background: #2a1013; }
   button.act.quiet { background: transparent; border-color: var(--line2); color: var(--dim); } button.act.quiet:hover { color: var(--text); background: var(--raised); }
   button { font: inherit; } button:disabled { opacity: 0.4; cursor: not-allowed; }
-  input[type=text], input[type=number], input[type=password], select, textarea { background: var(--raised); color: var(--text); border: 1px solid var(--line2); border-radius: 10px; padding: 0.42rem 0.7rem; font: inherit; transition: border-color .15s; }
+  input[type=text], input[type=number], input[type=password], select, textarea { background: var(--raised); color: var(--text); border: 1px solid var(--line2); border-radius: 8px; padding: 0.42rem 0.7rem; font: inherit; transition: border-color .15s; }
   input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   input[type=checkbox] { accent-color: var(--accent); }
   .pill { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 0.06rem 0.6rem; border: 1px solid; }
   .ok { color: #6ee7b7; border-color: #14532d; background: rgba(52,211,153,0.08); } .bad { color: #fca5a5; border-color: #5b2227; background: rgba(239,68,68,0.08); } .warn { color: #fcd34d; border-color: #5c4310; background: rgba(245,158,11,0.08); } .neutral { color: var(--dim); border-color: var(--line2); }
   .banner { border: 1px solid #5c4310; background: rgba(245,158,11,0.07); color: #fde68a; border-radius: 12px; padding: 0.65rem 0.95rem; }
   .err { border: 1px solid #5b2227; background: rgba(239,68,68,0.08); color: #fecaca; border-radius: 12px; padding: 0.65rem 0.95rem; }
-  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; } pre { background: #090b10; color: #b7f0d2; padding: 0.7rem 0.9rem; border-radius: 12px; overflow-x: auto; margin: 0.4rem 0; white-space: pre-wrap; border: 1px solid var(--line); }
-  a { color: #8db8ff; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; } pre { background: #101828; color: #b7f0d2; padding: 0.7rem 0.9rem; border-radius: 12px; overflow-x: auto; margin: 0.4rem 0; white-space: pre-wrap; border: 1px solid var(--line); }
+  a { color: #51a2ff; }
   .row { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
   /* Playground */
   .bubble.md p { margin: 0 0 0.5em; } .bubble.md p:last-child { margin-bottom: 0; }
@@ -58,31 +54,28 @@
   .msg-details { margin-top: 0.3em; } .msg-details[hidden] { display: none; }
   .pg { display: grid; gap: 0.9rem; }
   .pg-bar { display: flex; align-items: center; gap: 0.7rem; }
-  .pg-bar select { font-weight: 600; max-width: 22rem; border-radius: 999px; padding: 0.35rem 0.9rem; }
-  .pg-rt { margin-left: auto; font-size: 12.5px; color: var(--mute); background: var(--raised); border: 1px solid var(--line); border-radius: 999px; padding: 0.15rem 0.7rem; }
+  .pg-bar select { font-weight: 600; max-width: 22rem; border-radius: 8px; padding: 0.35rem 0.9rem; }
+  .pg-rt { margin-left: auto; font-size: 12.5px; color: var(--mute); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 0.15rem 0.7rem; }
   .hero { text-align: center; padding: 3.2rem 0 1.2rem; }
-  .hero h3 { margin: 0; font-size: 42px; letter-spacing: -0.03em; font-weight: 700; background: linear-gradient(180deg, #fff, #aeb7cf); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero h3 { margin: 0; font-size: 42px; letter-spacing: -0.03em; font-weight: 700; background: linear-gradient(180deg, #f1f5f9, #cad5e2); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .hero p { margin: 0.5rem 0 1.4rem; color: var(--mute); font-size: 16px; }
-  .chips { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.55rem; }
-  .chip { background: var(--panel); border: 1px solid var(--line2); color: var(--dim); border-radius: 999px; padding: 0.45rem 1rem; cursor: pointer; transition: all .15s; }
-  .chip:hover { color: var(--text); border-color: var(--accent); background: var(--raised); }
   .msg { padding: 0.2rem 0; } .msg.user { display: flex; justify-content: flex-end; }
   .msg.user .bubble { background: var(--accent2); color: #fff; border-radius: 18px 18px 4px 18px; padding: 0.55rem 1rem; max-width: 80%; white-space: pre-wrap; }
   .msg.bot .bubble { white-space: pre-wrap; line-height: 1.65; font-size: 15px; }
   .msg .meta { font-size: 12px; color: var(--mute); margin: 0.45rem 0 0; }
   .msg .meta b { color: var(--dim); font-weight: 600; }
   .src { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
-  .src a { font-size: 12px; background: var(--raised); border: 1px solid var(--line2); border-radius: 999px; padding: 0.15rem 0.7rem; text-decoration: none; color: var(--dim); max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .skillbadge { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 12px; color: #9ec1ff; background: rgba(76,141,255,0.1); border: 1px solid rgba(76,141,255,0.28); border-radius: 999px; padding: 0.12rem 0.7rem; margin-top: 0.5rem; }
-  .composer { background: var(--panel); border: 1px solid var(--line2); border-radius: 22px; padding: 0.8rem 0.9rem 0.65rem; box-shadow: 0 10px 40px rgba(0,0,0,0.35); transition: border-color .15s; }
+  .src a { font-size: 12px; background: var(--raised); border: 1px solid var(--line2); border-radius: 8px; padding: 0.15rem 0.7rem; text-decoration: none; color: var(--dim); max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .skillbadge { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 12px; color: #8ec5ff; background: rgba(43,127,255,0.1); border: 1px solid rgba(43,127,255,0.28); border-radius: 999px; padding: 0.12rem 0.7rem; margin-top: 0.5rem; }
+  .composer { background: var(--panel); border: 1px solid var(--line2); border-radius: 12px; padding: 0.8rem 0.9rem 0.65rem; box-shadow: 0 10px 40px rgba(0,0,0,0.35); transition: border-color .15s; }
   .composer:focus-within { border-color: var(--accent); }
   .composer textarea { width: 100%; background: transparent; border: 0; resize: none; padding: 0.2rem 0.3rem; font-size: 17px; outline: 0; }
   .composer .tools { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.4rem; }
-  .composer .tools label { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--dim); font-size: 13px; background: var(--raised); border: 1px solid var(--line2); border-radius: 999px; padding: 0.2rem 0.7rem; cursor: pointer; }
+  .composer .tools label { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--dim); font-size: 13px; background: var(--raised); border: 1px solid var(--line2); border-radius: 8px; padding: 0.2rem 0.7rem; cursor: pointer; }
   .composer .tools label:hover { color: var(--text); }
   .composer .tools .spacer { flex: 1; }
-  .send { width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--accent2); color: #fff; font-size: 17px; font-weight: 700; cursor: pointer; }
-  .send:hover { background: var(--accent); }
+  .send { width: 34px; height: 34px; border-radius: 8px; border: 0; background: var(--accent2); color: #fff; font-size: 17px; font-weight: 700; cursor: pointer; }
+  .send:hover { background: #1447e6; }
   .newchat { background: transparent; border: 0; color: var(--mute); cursor: pointer; font-size: 13px; }
   .newchat:hover { color: var(--text); }
   .pg-status { display: grid; gap: 0.2rem; font-size: 12.5px; } .pg-status p { margin: 0; }
@@ -100,10 +93,10 @@
   h2.page-title { font-size: 22px; margin: 0.2rem 0; letter-spacing: -0.02em; }
   h2.cap { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--mute); font-weight: 600; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; }
-  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 0.9rem 1.1rem; display: grid; gap: 0.35rem; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 0.9rem 1.1rem; display: grid; gap: 0.35rem; }
   .skill-row { padding: 0.75rem 0; border-top: 1px solid var(--line); } .skill-row:first-of-type { border-top: 0; padding-top: 0; }
   .set-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.55rem 0; border-top: 1px solid var(--line); flex-wrap: wrap; } .set-row:first-of-type { border-top: 0; }
-  details.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 1.15rem 1.35rem; }
+  details.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 1.15rem 1.35rem; }
   details.card > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
   label.sw { display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; color: var(--dim); font-size: 12.5px; }
   label.sw input { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 999px; background: var(--line2); position: relative; cursor: pointer; margin: 0; transition: background .15s; }
@@ -111,30 +104,62 @@
   label.sw input:checked { background: var(--accent2); } label.sw input:checked::after { left: 19px; }
   .dots::after { content: ""; display: inline-block; width: 1.2em; text-align: left; animation: dots 1.2s steps(4) infinite; }
   @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
-  @media (max-width: 640px) { header { gap: 0.8rem; padding: 0.6rem 0.8rem; flex-wrap: wrap; } .hero h3 { font-size: 26px; } .hero { padding-top: 1.6rem; } #hdr-status { margin-left: 0; } }
+  @media (max-width: 640px) { header { gap: 0.8rem; padding: 0.6rem 0.8rem; flex-wrap: wrap; } .hero h3 { font-size: 26px; } .hero { padding-top: 1.6rem; } #hdr-status { margin-left: 0; } nav button { padding: 0.42rem 0.6rem; } }
+  /* Fit any width. A grid child is as wide as its longest content unless told it may shrink, which pushed whole pages off a
+     phone; long model names wrap, controls never exceed their box, and only a wide table scrolls, inside its own card. */
+  main, .pg, .pg-status { grid-template-columns: minmax(0, 1fr); }
+  .grid, .tiles { grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); }
+  main > *, .grid > *, .tiles > *, .row > *, .set-row > *, .pg > *, .pg-bar > * { min-width: 0; }
+  section.card, details.card { overflow-x: auto; }
+  input, select, textarea { max-width: 100%; }
+  td, .v, .sub, .muted, .banner, .err, code, h2, p, label, .set-row, .bubble { overflow-wrap: anywhere; }
+  td .act, td .pill, .row > .act, .set-row .act { overflow-wrap: normal; white-space: nowrap; }
+  td { min-width: 5.5rem; } td:first-child { min-width: 7.5rem; }
+  section.card { scroll-margin-top: 8.5rem; }
+  @media (max-width: 640px) { .pg-bar { flex-wrap: wrap; } .pg-bar select { width: 100%; max-width: 100%; } nav { flex-wrap: wrap; } section.card, details.card { padding: 0.9rem 0.85rem; } th, td { padding-right: 0.3rem; font-size: 13px; } }
+  nav button small { display: block; font-size: 11px; font-weight: 400; color: var(--mute); }
+  #open-settings { background: transparent; border: 1px solid var(--line2); color: var(--dim); border-radius: 8px; width: 34px; height: 34px; font-size: 17px; cursor: pointer; }
+  #open-settings:hover { color: var(--text); background: var(--raised); }
+  dialog { background: var(--bg); color: var(--text); border: 1px solid var(--line2); border-radius: 12px; width: min(46rem, calc(100vw - 1.5rem)); max-height: 90vh; padding: 1rem; }
+  dialog::backdrop { background: rgba(2,6,24,0.75); }
+  .dialog-head { justify-content: space-between; margin-bottom: 0.75rem; }
+  #settings-body, .slot, .section-body { display: grid; gap: 0.75rem; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+  details.section > .section-body { margin-top: 0.8rem; }
+  /* A card inside a section is a group, not another box. */
+  .section-body section.card { background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 0.8rem 0 0; }
+  .section-body > section.card:first-child { border-top: 0; padding-top: 0; }
+  .section-body h2.page-title { display: none; }
+  #sec-chat .hero { padding: 1rem 0 0.4rem; } #sec-chat .hero h3 { font-size: 24px; }
+  .meter { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) 5.5rem; gap: 0.7rem; align-items: center; padding: 0.3rem 0; }
+  .meter progress { width: 100%; } .meter span:last-child { text-align: right; color: var(--dim); }
+  @media (max-width: 640px) { header h1 { order: 0; } #open-settings { margin-left: auto; order: 1; } nav { order: 2; width: 100%; } nav button { flex: 1; } #hdr-status { order: 3; } nav button small { display: none; } }
 [hidden]{display:none!important}
+  .cmd { display: flex; gap: .5rem; align-items: center; margin: .4rem 0; }
+  .cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; background: #05070c; padding: .5rem .6rem; border-radius: .4rem; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Badgr</h1>
-  <nav role="tablist" aria-label="Views">
-    <button role="tab" id="tab-overview" aria-selected="true" data-view="overview">Overview</button>
-    <button role="tab" id="tab-models" aria-selected="false" data-view="models">Models</button>
-    <button role="tab" id="tab-skills" aria-selected="false" data-view="skills">Tools</button>
-    <button role="tab" id="tab-chat" aria-selected="false" data-view="chat">Playground</button>
-    <button role="tab" id="tab-settings" aria-selected="false" data-view="settings">Settings</button>
-    <button role="tab" id="tab-compute" aria-selected="false" data-view="compute" hidden>Compute</button>
+  <h1><button type="button" id="home" title="AI API" style="all:unset;cursor:pointer">Badgr</button></h1>
+  <nav role="tablist" aria-label="Screens">
+    <button role="tab" id="tab-ai-api" aria-selected="false" data-view="ai-api">AI API<small>Use AI for free</small></button>
+    <button role="tab" id="tab-benchmark" aria-selected="false" data-view="benchmark">Benchmark<small>Find your best model</small></button>
+    <button role="tab" id="tab-compute" aria-selected="false" data-view="compute">Compute<small>Your computing power</small></button>
   </nav>
   <span id="hdr-status" class="muted" role="status">Checking this computer…</span>
+  <button type="button" id="open-settings" aria-label="Settings" title="Settings">⚙</button>
 </header>
-<div id="subnav" class="row" role="tablist" aria-label="Sections" style="max-width:60rem;margin:0.6rem auto 0;padding:0 0.2rem"></div>
+<dialog id="settings-dialog" aria-labelledby="settings-title">
+  <div class="row dialog-head"><h2 id="settings-title" class="page-title">Settings</h2><button type="button" class="act quiet" id="settings-close">Close</button></div>
+  <div id="settings-body"></div>
+</dialog>
+<div id="memory-alert" class="banner" role="alert" hidden></div>
 <main id="main" aria-live="polite"></main>
 <script src="/markdown.js"></script>
 <script>
 (function () {
   var main = document.getElementById('main');
-  var view = 'overview', sub = 'summary';
+  var screen = '';
   var timer = null;
   var filters = { clientId: '', model: '', status: '' };
   var byoCache = null, lastTest = '', lastByoOut = '', lastKey = null;
@@ -156,8 +181,13 @@
     return el;
   }
 
+  // Reads that a turned-off feature refuses. The page does not ask; it shows the section as empty or leaves it out.
+  var OFF_READS = [[/^\/api\/capabilities$/, 'skills', { capabilities: [] }], [/^\/api\/hosted$/, 'skills', {}], [/^\/api\/clients$/, 'aiApi', { clients: [] }],
+    [/^\/api\/requests(\?|$)/, 'requestMonitoring', { entries: [], performance: [], active: 0 }], [/^\/api\/model-recommendations/, 'hfDiscovery', { models: [] }]];
   function api(path, opts) {
     opts = opts || {};
+    var off = !opts.method && OFF_READS.filter(function (g) { return g[0].test(path) && !on(g[1]); })[0];
+    if (off) return Promise.resolve(JSON.parse(JSON.stringify(off[2])));
     var init = { method: opts.method || 'GET', headers: { 'X-Badgr-Local': '1' } };
     if (opts.body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
     if (opts.signal) init.signal = opts.signal;
@@ -271,11 +301,17 @@
         row(true, 'Checked your computer'), row(true, 'Started your local model'),
         row(searchOk, 'Search is ready', 'Setting up search\u2026'), row(skillsOk, skillsText || 'Tools are ready', skillsText || 'Setting up tools\u2026')),
       h('p', { class: 'sub', id: 'ready-privacy' }, 'Your AI runs locally. Web searches use an internet service. You can change this in Settings.'),
-      h('button', { class: 'act', id: 'open-chat', onclick: function () { try { localStorage.removeItem('badgr-setup-pending'); } catch (e) {} refresh(); } }, view === 'overview' ? 'Continue' : 'Open Chat'));
+      h('button', { class: 'act', id: 'open-chat', onclick: function () { try { localStorage.removeItem('badgr-setup-pending'); } catch (e) {} refresh(); } }, 'Open Chat'));
   }
   function setupActive(o) { var st = (o.runtime && o.runtime.setup) || {}; return AUTO_PHASES.indexOf(st.phase) >= 0; }
   function setupCard(o) {
     var rt = o.runtime, st = rt.setup || {}, at = AUTO_ORDER[st.phase], failed = st.phase === 'failed', dl = rt.download;
+    if (st.phase === 'approval') return h('section', { class: 'card', id: 'setup-approval' }, h('h2', null, 'Badgr'), h('p', { class: 'sub' }, 'Nothing has been downloaded yet.'),
+      h('p', null, 'To start chatting, Badgr suggests ' + st.model + (st.sizeBytes ? ', about ' + gb(st.sizeBytes) : '') + (st.runtimeBytes ? ', plus the CUDA runtime for your NVIDIA GPU, about ' + gb(st.runtimeBytes) : '') + '. Or compare a few models first.'),
+      h('div', { class: 'row', style: 'margin-top:.75rem' },
+        h('button', { class: 'act', id: 'setup-download', onclick: function () { api('/api/setup/auto', { method: 'POST', body: { largeRuntime: !!st.runtimeBytes } }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Download and start'),
+        h('button', { class: 'act quiet', id: 'setup-benchmark', onclick: function () { show('benchmark'); } }, 'Compare models first'),
+        h('button', { class: 'act quiet', id: 'setup-manual', onclick: function () { show('workloads', 'models'); } }, 'Choose a model yourself')));
     var pct = dl && dl.totalBytes ? Math.min(100, Math.round(dl.doneBytes / dl.totalBytes * 100)) : null;
     var hw = st.hardware ? gb(st.hardware.ramBytes) + ' RAM' + (st.hardware.gpu ? ', ' + st.hardware.gpu : '') : null;
     function line(done, text, detail) { return h('li', { style: 'padding:.15rem 0;color:' + (done ? '#6ee7b7' : 'var(--dim)') }, (done ? '✓ ' : '• ') + text + (detail ? ' (' + detail + ')' : '')); }
@@ -360,6 +396,17 @@
       } }, 'Show variants')), body);
   }
 
+  function monitorCard(x) {
+    if (!x) return null;
+    var tok = function (v) { return v == null ? unavailable : v + ' tok/s'; };
+    return h('section', { class: 'card', id: 'monitor' }, h('h2', null, 'Model speed'),
+      x.model ? h('p', { class: 'sub', id: 'monitor-bottleneck' }, x.bottleneck) : h('p', { class: 'muted' }, 'No model is running. Start one to see its speed.'),
+      h('div', { class: 'grid' },
+        kv('Model', x.model || unavailable), x.settings ? kv('Active configuration', settingsText(Object.assign({ contextTokens: x.contextLength }, x.settings))) : null, kv('Generation speed', tok(x.generationTokensPerSecond)), kv('Prompt reading speed', tok(x.promptTokensPerSecond)),
+        kv('Context used', x.contextUsed == null || !x.contextLength ? unavailable : x.contextUsed + ' of ' + x.contextLength + ' tokens'),
+        kv('Last request', x.latencyMs == null ? unavailable : ms(x.latencyMs) + (x.firstTokenMs == null ? '' : ' (first words after ' + ms(x.firstTokenMs) + ')'))),
+      h('p', { class: 'muted' }, 'Speeds are averages since the model was started.'));
+  }
   function renderOverview(d) {
     var m = d.machine, o = d.ollama, rtn = d.runtime, nodes = [];
     nodes.push(statusCard(d)); nodes.push(compatCard(d)); var first = onboardingCard(d); if (first) nodes.push(first);
@@ -369,9 +416,11 @@
         kv('Device', m.hostname), kv('Operating system', m.platform + ' ' + m.release + ' (' + m.arch + ')'),
         kv('CPU', (m.cpu.model || unavailable) + (m.cpu.cores ? ' · ' + m.cpu.cores + ' cores' : '')),
         kv('Memory', gb(m.memory.totalBytes) + ' total · ' + (m.memory.availableBytes == null ? unavailable : gb(m.memory.availableBytes)) + ' available'),
-        kv('GPU', gpu ? gpu.name : (m.accelerator === 'apple-silicon' ? 'Apple silicon (shared memory)' : 'None detected')),
+        kv('GPU', m.gpus.length ? m.gpus.map(function (g) { return g.name + (g.accelerated === false ? ' (detected, not used)' : ''); }).join(', ') : (m.accelerator === 'apple-silicon' ? 'Apple silicon (shared memory)' : 'None detected')),
+        m.backend ? kv('Runs on', m.backend + (m.backendNote ? '. ' + m.backendNote : '')) : null,
         gpu ? kv('GPU memory', mb(gpu.memoryTotalMb) + ' total · ' + mb(gpu.memoryUsedMb) + ' used') : null,
-        gpu ? kv('GPU use / temperature', pct(gpu.utilizationPercent) + ' · ' + (gpu.temperatureC == null ? unavailable : gpu.temperatureC + ' °C')) : null,
+        gpu ? kv('GPU temperature', gpu.temperatureC == null ? unavailable : gpu.temperatureC + ' °C') : null,
+        gpu && gpu.powerW != null ? kv('GPU power', gpu.powerW + ' W' + (gpu.powerLimitW != null ? ' of ' + gpu.powerLimitW + ' W limit' : '')) : null,
         kv(rtn.label, rtn.installed ? (rtn.id === 'ollama' ? 'Running (' + (o.version || 'unknown version') + ')' : 'Installed') : 'Not installed'))));
 
     var models = [h('h2', null, 'Models')];
@@ -412,29 +461,27 @@
 
     var g = d.gateway;
     var copied = h('span', { class: 'muted', role: 'status' }, '');
-    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Connect any application'),
-      h('p', { class: 'sub' }, 'Any OpenAI-compatible app (OpenClaw, Open WebUI, coding agents, your own software) can use the models on this computer. Applications are launched on their own and connected here: set the app\'s base URL to the endpoint below and its API key to a Badgr Local API key.'),
+    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Address and settings'),
       h('div', { class: 'grid' }, kv('API endpoint', h('span', null, h('code', null, g.baseUrl), ' ', h('button', { class: 'act quiet', onclick: function () {
           var done = function (ok) { copied.textContent = ok ? 'Copied' : 'Copy failed. Select the address and copy it.'; };
           if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(g.baseUrl).then(function () { done(true); }, function () { done(false); }); else done(false);
         } }, 'Copy'), ' ', copied)),
         kv('Badgr Local API key', d.clients.length ? d.clients.length + ' active · keys are shown once when created' : 'None yet')),
-      h('p', { class: 'sub' }, 'Copy-ready settings for any OpenAI-compatible app. Replace the key with one from Settings.'),
+      h('p', { class: 'sub' }, 'Copy-ready settings for any OpenAI-compatible app. Replace the key with one you create below.'),
       h('pre', { id: 'connect-config' }, 'OPENAI_BASE_URL=' + g.baseUrl + '\nOPENAI_API_KEY=<your Badgr Local API key>\nmodel=' + (d.runtime.activeModel || '<a model from Models>')),
       h('button', { class: 'act quiet', onclick: function () {
         var text = 'OPENAI_BASE_URL=' + g.baseUrl + '\nOPENAI_API_KEY=<your Badgr Local API key>\nmodel=' + (d.runtime.activeModel || '<a model from Models>');
         var done = function (ok) { copied.textContent = ok ? 'Copied the settings' : 'Copy failed. Select the settings and copy them.'; };
         if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); }); else done(false);
       } }, 'Copy settings'),
-      h('p', { class: 'muted' }, 'Create, copy and revoke keys in Settings. Setup steps for each app are in the ', h('a', { href: 'https://aibadgr.com/docs/local', target: '_blank', rel: 'noopener' }, 'documentation'), '.'),
-      g.remoteAccess ? null : h('p', { class: 'muted' }, 'Only for apps that run in Docker: they reach this computer from outside it, so turn on "Allow other computers" in Settings first (keys are still required) and restart Badgr Local.')));
+      disclosure('api-help', 'How to connect', h('div', null, h('p', { class: 'sub' }, 'Any OpenAI-compatible app (OpenClaw, Open WebUI, coding agents, your own software) can use the models on this computer. Applications are launched on their own and connected here: set the app\'s base URL to the endpoint below and its API key to a Badgr Local API key.'), h('p', { class: 'muted' }, 'Create, copy and revoke keys below. Setup steps for each app are in the ', h('a', { href: 'https://aibadgr.com/docs/local', target: '_blank', rel: 'noopener' }, 'documentation'), '.'), g.remoteAccess ? null : h('p', { class: 'muted' }, 'Only for apps that run in Docker: they reach this computer from outside it, so turn on "Allow other computers" in Settings first (keys are still required) and restart Badgr Local.')))));
 
     var apps = [h('h2', null, 'Applications and agents'),
       h('p', { class: 'sub' }, 'Apps that call Badgr Local with their own key. Active requests: ' + d.requests.active + '.')];
-    if (d.clients.length === 0) apps.push(h('p', { class: 'muted' }, 'No keys yet. Create one in Settings, then point an app at the endpoint above.'));
+    if (d.clients.length === 0) apps.push(h('p', { class: 'muted' }, 'No keys yet. Create one below, then point an app at the endpoint above.'));
     else apps.push(h('table', null, h('thead', null, h('tr', null, h('th', null, 'Client'), h('th', null, 'Key'), h('th', null, 'Active'), h('th', null, 'Requests'))),
       h('tbody', null, d.clients.map(function (c) { return h('tr', null, h('td', null, c.label), h('td', null, h('code', null, c.prefix + '…')), h('td', null, String(c.activeRequests || 0)), h('td', null, String(c.requests))); }))));
-    apps.push(h('p', { class: 'muted' }, 'Counts are per key. Agent runtimes are not detected automatically. Only requests sent through the Badgr Local API appear here.'));
+    apps.push(disclosure('apps-help', 'What is counted', h('p', { class: 'muted' }, 'Counts are per key. Agent runtimes are not detected automatically. Only requests sent through the Badgr Local API appear here.')));
     nodes.push(h('section', { class: 'card' }, apps));
 
     nodes.push(h('section', { class: 'card' }, h('h2', null, 'Become a compute provider'),
@@ -479,18 +526,6 @@
       h('p', { class: 'muted' }, 'Memory needed is an estimate from the file size. This computer is the memory models can use here (GPU memory, shared memory or system memory).'));
   }
   function perfCards(d, o) {
-    var m = o.machine, gpu = m.gpus[0], total = m.memory.totalBytes, avail = m.memory.availableBytes;
-    var ramUsed = total != null && avail != null ? total - avail : null;
-    var noGpu = m.accelerator === 'apple-silicon' ? 'Not reported by macOS' : unavailable;
-    var hw = h('section', { class: 'card' }, h('h2', null, 'Performance: hardware right now'),
-      h('div', { class: 'grid' },
-        kv('GPU use', gpu ? pct(gpu.utilizationPercent) : noGpu),
-        kv('GPU memory (VRAM)', gpu ? (gpu.memoryUsedMb == null ? unavailable : mb(gpu.memoryUsedMb) + ' of ' + mb(gpu.memoryTotalMb)) : (m.accelerator === 'apple-silicon' ? 'Shared with system memory' : unavailable)),
-        kv('GPU temperature', gpu && gpu.temperatureC != null ? gpu.temperatureC + ' °C' : noGpu),
-        kv('GPU power', gpu && gpu.powerW != null ? gpu.powerW + ' W' + (gpu.powerLimitW != null ? ' of ' + gpu.powerLimitW + ' W limit' : '') : noGpu),
-        kv('Memory in use', ramUsed == null ? unavailable : gb(ramUsed) + ' of ' + gb(total) + ' (' + Math.round(ramUsed / total * 100) + '%)'),
-        kv('Models loaded', o.ollama.loaded ? o.ollama.loaded.length : unavailable)),
-      h('p', { class: 'muted' }, 'Read from this computer when the page loads and every few seconds. A reading this computer does not provide shows as Unavailable. Nothing is estimated.'));
     var rows = d.performance || [];
     var loaded = {}; ((o.ollama.loaded) || []).forEach(function (l) { loaded[l.name] = l; });
     var table = rows.length === 0 ? h('p', { class: 'muted' }, 'No finished requests yet. Send one through Badgr Local to see its speed here. Streamed requests show decode speed and time to first token.')
@@ -503,7 +538,7 @@
         })));
     var speed = h('section', { class: 'card' }, h('h2', null, 'Performance: speed by model'), table,
       h('p', { class: 'muted' }, 'Medians of your own requests that this computer answered. Decode speed and time to first token are measured on streamed replies only, so they show as Unavailable when none of your requests streamed. Context and load time show for a loaded model when the runtime reports them.'));
-    return [hw, speed];
+    return [speed];
   }
 
   function renderRequests(d, o) {
@@ -539,14 +574,10 @@
 
   function renderSettings(d) {
     var nodes = [], s = d.settings;
-    nodes.push(h('section', { class: 'card' }, h('h2', null, 'Local API'),
-      h('p', { class: 'sub' }, (d.overview.runtime.id === 'ollama' ? 'Ollama was found at ' + d.overview.ollama.baseUrl + '. ' : d.overview.runtime.label + ' runs the model on this computer. ') + 'Badgr Local listens only on this computer unless you turn on remote access below. Every request needs a key.'),
-      h('pre', null, 'base_url = ' + d.overview.gateway.baseUrl + '\napi_key  = <a Badgr Local API key created below>')));
     var rtS = d.overview.runtime;
     nodes.push(h('section', { class: 'card', id: 'runtime-settings' }, h('h2', null, 'Runtime'),
       h('div', { class: 'grid' }, kv('Runtime', rtS.label), kv('Status', rtS.installed ? 'Installed' : 'Not installed'), kv('Active model', rtS.activeModel || 'None')),
-      h('p', { class: 'sub' }, rtS.id === 'ollama' ? 'Using Ollama as an optional adapter. Badgr Local does not install it. To use the built-in runtime instead, start Badgr Local without --runtime ollama.' : 'Models run on llama.cpp, started by Badgr Local only while a model is running. Ollama and Docker are not needed. To use Ollama as an adapter, start Badgr Local with --runtime ollama.'),
-      h('p', { class: 'muted' }, (rtS.installed ? 'If it stops working: ' + rtS.help.recover : rtS.help.install)), installButton(rtS)));
+      rtS.installed ? disclosure('runtime-help', 'About this runtime', h('div', null, h('p', { class: 'sub' }, rtS.id === 'ollama' ? 'Using Ollama as an optional adapter. Badgr Local does not install it. To use the built-in runtime instead, start Badgr Local without --runtime ollama.' : 'Models run on llama.cpp, started by Badgr Local only while a model is running. Ollama and Docker are not needed. To use Ollama as an adapter, start Badgr Local with --runtime ollama.'), h('p', { class: 'muted' }, (rtS.installed ? 'If it stops working: ' + rtS.help.recover : rtS.help.install)))) : h('p', { class: 'muted' }, (rtS.installed ? 'If it stops working: ' + rtS.help.recover : rtS.help.install)), installButton(rtS)));
     var newKey = h('div', { id: 'new-key' }, lastKey ? [h('div', { class: 'banner' }, 'Copy this key now. It is shown once and cannot be recovered.'), h('pre', null, lastKey)] : null); var label = h('input', { type: 'text', 'aria-label': 'Client name', placeholder: 'Name, for example OpenClaw' });
     var list = d.clients.length === 0 ? h('p', { class: 'muted' }, 'No keys yet.') : h('table', null, h('thead', null, h('tr', null, h('th', null, 'Name'), h('th', null, 'Key'), h('th', null, 'Created'), h('th', null, ''))),
       h('tbody', null, d.clients.map(function (c) { return h('tr', null, h('td', null, c.label), h('td', null, h('code', null, c.prefix + '…')), h('td', null, new Date(c.createdAt).toLocaleDateString()), h('td', null, h('button', { class: 'act danger', onclick: function () { if (confirm('Revoke the key for ' + c.label + '? Apps using it stop working.')) action('/api/clients/' + c.id, 'DELETE'); } }, 'Revoke'))); })));
@@ -569,7 +600,8 @@
       var rlSay = h('div', { id: 'relay-msg' });
       var rlStatus = rl.status === 'connected' ? pill('Connected', 'ok') : rl.status === 'connecting' ? pill('Connecting', 'neutral') : rl.status === 'offline' ? pill('Offline', 'warn') : rl.status === 'error' ? pill('Not working', 'warn') : pill('Off', 'neutral');
       nodes.push(h('section', { class: 'card', id: 'relay-card' }, h('h2', null, 'Use this computer from your other devices'),
-        h('p', { class: 'sub' }, 'Chat with the model on this computer from your phone or laptop through your Badgr account. This computer connects out to Badgr, so no router settings or VPN are needed. Only you can use it. Only chat and the model list are passed through: your settings, keys and tools on this computer stay out of reach, and nothing here uses a paid backup. Off by default.'),
+        h('p', { class: 'sub' }, 'Chat with this computer\u2019s model from your phone or laptop. Off by default.'),
+        disclosure('relay-help', 'How it works', h('p', { class: 'sub' }, 'Chat with the model on this computer from your phone or laptop through your Badgr account. This computer connects out to Badgr, so no router settings or VPN are needed. Only you can use it. Only chat and the model list are passed through: your settings, keys and tools on this computer stay out of reach, and nothing here uses a paid backup. Off by default.')),
         h('div', { class: 'row', style: 'margin:0.5rem 0' }, rlStatus, rl.enabled ? h('button', { class: 'act quiet', id: 'relay-off', onclick: function () { api('/api/relay', { method: 'POST', body: { enabled: false } }).then(refresh).catch(function (e) { rlSay.replaceChildren(fail(e)); }); } }, 'Turn off') : null),
         rl.error ? h('div', { class: 'banner' }, rl.error) : null,
         rl.enabled ? null : h('div', { class: 'row' }, rlKey, h('button', { class: 'act', id: 'relay-on', onclick: function () { api('/api/relay', { method: 'POST', body: { enabled: true, token: rlKey.value } }).then(function () { rlKey.value = ''; refresh(); }).catch(function (e) { rlSay.replaceChildren(fail(e)); }); } }, 'Turn on')),
@@ -669,7 +701,7 @@
       s.automaticCapabilities ? null : h('p', { class: 'muted' }, 'Off. Chat answers on its own, and an app uses tools only when it sends the header x-badgr-capabilities: on.')));
 
     // The main view: one row per kind of skill, one switch, and a status that is only Ready when the skill can really work.
-    var PRIVACY = 'Web searches and page addresses can go to an online provider (Jarvoss) when search on this computer cannot answer. Your messages and files stay on this computer. You can turn this off under Advanced settings, Hosted tools.';
+    var PRIVACY = 'Web searches and page addresses can go to an online provider (Jarvoss) when search on this computer cannot answer. Your messages and files stay on this computer. You can turn this off in Settings, under Hosted fallback.';
     var GROUPS = [
       { id: 'web-search', name: 'Web search', ids: ['web_search', 'hosted_web_search'], about: 'Finds current information. Tries search on this computer first, then an online fallback.', web: true },
       { id: 'web-read', name: 'Read web pages', ids: ['web_read_page', 'hosted_web_read_page'], about: 'Reads a page you give it or one a search found.', web: true },
@@ -785,7 +817,7 @@
     var loaded = (o.ollama.loaded || []).map(function (m) { return m.name; });
     if (!skillTest.model || installed.indexOf(skillTest.model) < 0) skillTest.model = loaded[0] || installed[0] || '';
     var enabled = caps.capabilities.filter(function (c) { return c.enabled; });
-    var modelSel = h('select', { 'aria-label': 'Model for the test' }, installed.map(function (n) { var op = h('option', { value: n }, n); if (n === skillTest.model) op.selected = true; return op; }));
+    var modelSel = h('select', { 'aria-label': 'Model for the test' }, installed.map(function (n) { var op = h('option', { value: n }, modelLabel(n)); if (n === skillTest.model) op.selected = true; return op; }));
     modelSel.addEventListener('change', function () { skillTest.model = modelSel.value; });
     var task = h('textarea', { 'aria-label': 'Task to try', rows: '3', style: 'width:100%' }); task.value = skillTest.prompt;
     task.addEventListener('input', function () { skillTest.prompt = task.value; });
@@ -855,12 +887,15 @@
     });
   }
   var play = { live: '', model: '', messages: [], busy: false, error: null, draft: '', ctl: null, startedAt: 0, timer: null, canRetry: false, paint: null };
+  // "hf.co/bartowski/Qwen2.5-7B-Instruct-GGUF:Q4_K_M" reads as "Qwen2.5-7B-Instruct · Q4_K_M".
+  function modelLabel(name) { var m = /^hf\.co\/[^\/]+\/(.+?)(?:-GGUF)?(?::(.+))?$/i.exec(name); return m ? m[1] + (m[2] ? ' \u00b7 ' + m[2] : '') : name; }
   function renderPlayground(r) {
     var installed = (r.overview.ollama.installed || []).map(function (m) { return m.name; });
     var loaded = (r.overview.ollama.loaded || []).map(function (m) { return m.name; });
     if (!play.model || installed.indexOf(play.model) < 0) play.model = loaded[0] || installed[0] || '';
-    if (setupActive(r.overview) || (!r.overview.runtime.apiReady && (r.overview.runtime.setup || {}).phase === 'failed')) return [setupCard(r.overview)];   // stays up until the model has answered a real request
-    if (installed.length === 0) return [statusCard(r.overview), onboardingCard(r.overview), h('section', { class: 'card' }, h('h2', null, 'Playground'), h('p', { class: 'sub' }, 'Download a model to start chatting. Choose one under Get started above, or open Models.'), h('button', { class: 'act', onclick: function () { show('workloads', 'models'); } }, 'Open Models'))];
+    if (setupActive(r.overview) || (!r.overview.runtime.apiReady && ['failed', 'approval'].indexOf((r.overview.runtime.setup || {}).phase) >= 0)) return [setupCard(r.overview)];   // stays up until the model has answered a real request
+    if (installed.length === 0) return [h('section', { class: 'card', id: 'chat-empty' }, h('h2', null, 'No model yet'), h('p', { class: 'sub' }, 'Choose a model to start chatting. Nothing is downloaded until you approve it.'),
+      h('button', { class: 'act', id: 'choose-model', onclick: function () { show('workloads', 'models'); } }, 'Choose a model'))];
     var readyScreen = readyCard(r); if (readyScreen) return [readyScreen];
     var caps = {}; r.caps.capabilities.forEach(function (c) { caps[c.id] = c; });
     var autoSkills = !!(r.settings && r.settings.automaticCapabilities);
@@ -874,7 +909,10 @@
     // and (only if the user switched the online fallback off themselves) a way to turn it back on. Provider errors live under Details.
     var PRIVACY_NOTE = 'Web searches and page addresses can go to an online provider (Jarvoss) when search on this computer cannot answer. Your messages and files stay on this computer.';
     var detailsOpen = false;
+    // Search is only mentioned once an answer needed it.
+    function searchNeeded() { return !!(play.hosted && play.hosted.signInRequired) || play.messages.some(function (m) { return (m.skills || []).some(function (k) { return !k.ok && /web_search$/.test(String(k.name)); }); }); }
     function searchProblem() {
+      if (!searchNeeded()) return null;
       var local = caps.web_search && caps.web_search.enabled;
       var hs = play.hosted || (r.hosted || {});
       var hostedSkillOff = !!(caps.hosted_web_search && !caps.hosted_web_search.enabled);
@@ -903,7 +941,7 @@
     function paintNote() {
       paintStatus();
       hostedNote.replaceChildren();
-      if (!(r.hosted && r.hosted.enabled)) return;
+      if (!(r.hosted && r.hosted.enabled) || !searchNeeded()) return;
       if ((play.hosted && play.hosted.signInRequired) || r.hosted.signInRequired) hostedNote.appendChild(h('div', { class: 'banner' }, 'The free online search runs are used up. Sign in under Tools to keep searching online. Chatting and your other tools still work.'));
     }
     function busyText() {
@@ -985,8 +1023,8 @@
       }
       if (play.error) log.appendChild(h('div', { class: 'banner' }, play.error, play.canRetry ? h('span', null, ' ', h('button', { class: 'act', id: 'play-retry', onclick: function () { run(); } }, 'Try again')) : null));
     }
-    var hero = h('div', { class: 'hero' }, h('h3', null, 'What can I help you with?'), h('p', null, 'Test your local model and tools before connecting an app.'), h('div', { class: 'chips' }, [['Research the web', 'Research the latest news on '], ['Find products', 'Find the best-reviewed products for '], ['Write code', 'Write a function that '], ['Analyse websites', 'Read and summarise this page: ']].map(function (c) { return h('button', { class: 'chip', onclick: function () { box.value = c[1]; play.draft = c[1]; box.focus(); } }, c[0]); })));
-    var modelSel = h('select', { 'aria-label': 'Model' }, installed.map(function (n) { var op = h('option', { value: n }, n); if (n === play.model) op.selected = true; return op; }));
+    var hero = h('div', { class: 'hero' }, h('h3', null, 'What can I help you with?'));
+    var modelSel = h('select', { 'aria-label': 'Model' }, installed.map(function (n) { var op = h('option', { value: n }, modelLabel(n)); if (n === play.model) op.selected = true; return op; }));
     modelSel.addEventListener('change', function () { play.model = modelSel.value; paintSkillsLine(); });
     var box = h('textarea', { 'aria-label': 'Message', rows: '2', placeholder: 'Ask anything...' }); box.value = play.draft;
     box.addEventListener('input', function () { play.draft = box.value; });
@@ -1015,20 +1053,15 @@
     }
     var sendBtn = h('button', { class: 'send', 'aria-label': 'Send', title: 'Send', onclick: send }, '\u2191');
     box.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
-    var connectBtn = h('button', { class: 'act', id: 'connect-api', title: 'Connect Open WebUI, OpenClaw or your own app to this local AI', onclick: function () { focusApps = true; show('overview', 'summary'); } }, 'Connect an app');
     var clearBtn = h('button', { class: 'newchat', id: 'new-chat', onclick: function () { play.messages = []; play.error = null; paintLog(); } }, '+ New chat');
     // The page can be redrawn while a request is running. The request must finish by painting the chat that is on screen now, not the one it started in.
     play.paint = paintLog;
     paintLog();
-    var facts = machineFacts(r.overview), ram = facts.ram, gpuText = facts.gpu;
-    var foot = h('div', { class: 'pg-foot', id: 'play-foot' }, h('span', null, h('span', { class: 'dot' }), 'Local'), h('span', null, 'RAM ', h('b', null, ram)), h('span', null, 'GPU: ', h('b', null, gpuText)), h('span', null, 'Cost ', h('b', null, '$0.00')), h('a', { id: 'earn-link', href: 'https://aibadgr.com/earn', target: '_blank', rel: 'noopener', title: 'Offer your spare GPU or CPU to Badgr. Eligibility and payout terms are shown before you start.' }, 'Earn with your GPU'));
     return [h('div', { class: 'pg' },
-      h('div', { class: 'pg-bar' }, modelSel, h('span', { class: 'spacer' }), connectBtn, clearBtn),
+      h('div', { class: 'pg-bar' }, h('span', { class: 'muted' }, 'Active model'), modelSel, on('localInference') ? h('button', { class: 'act quiet', id: 'change-model', onclick: function () { show('workloads', 'models'); } }, 'Change model') : null, h('span', { class: 'spacer' }), clearBtn),
       hero, log,
       h('div', { class: 'composer' }, box, h('div', { class: 'tools' }, h('a', { class: 'skills-line', id: 'skills-line', href: '#skills', title: skillsState().title, onclick: function (e) { e.preventDefault(); show('ai-api', 'capabilities'); } }, skillsState().text), h('span', { class: 'spacer' }), sendBtn)),
-      h('div', { class: 'pg-status' }, skillStatus, hostedNote),
-      null,
-      foot)];
+      h('div', { class: 'pg-status' }, skillStatus, hostedNote))];
   }
 
   // ---- Models page: how this computer fits, the running model, what is downloaded, and what else would fit ----
@@ -1114,7 +1147,7 @@
     var meas = (shown && shown.measured) || {};
     var rows = [
       row('Task', TASK_LABEL[(shown && shown.task) || task]),
-      row('GPU', gpu ? gpu.name + (gpu.memoryTotalMb != null ? ' (' + mb(gpu.memoryTotalMb) + ')' : '') : (m.accelerator === 'apple-silicon' ? 'Apple silicon (shared memory)' : 'None detected')),
+      row('GPU', gpu ? gpu.name + (gpu.accelerated === false ? ' (detected, not used)' : '') + (gpu.memoryTotalMb != null ? ' (' + mb(gpu.memoryTotalMb) + ')' : '') : (m.accelerator === 'apple-silicon' ? 'Apple silicon (shared memory)' : 'None detected')),
       row('Model', (shown && shown.model) || (running ? rt.activeModel : unavailable)),
       row('Runtime', (prof && prof.runtime) || rt.label || unavailable),
       row('Status', status),
@@ -1161,15 +1194,10 @@
   function renderModels(d, rq) {
     var rt = d.runtime, m = d.machine, inst = d.ollama.installed || [], running = {};
     (d.ollama.loaded || []).forEach(function (l) { running[l.name] = true; });
-    if (setupActive(d)) return [setupCard(d)];
+    if (setupActive(d)) return [h('p', { class: 'sub' }, 'Your first model is being set up. Its progress is shown above.')];
     var setupFailed = (rt.setup || {}).phase === 'failed';
     var nodes = [h('div', { class: 'row', style: 'justify-content:space-between' }, h('h2', { class: 'page-title' }, 'Models'),
-      h('button', { class: 'act quiet', id: 'browse-models', onclick: function () { browseModels = !browseModels; refresh(); } }, browseModels ? 'Hide browse' : 'Browse models'))];
-    var total = m.memory.totalBytes, avail = m.memory.availableBytes, used = total != null && avail != null ? total - avail : null, gpu = m.gpus[0];
-    nodes.push(h('div', { class: 'tiles', id: 'fit-tiles' },
-      tile('RAM', used == null ? unavailable : gb(used) + ' / ' + gb(total), used == null ? null : h('progress', { max: String(total), value: String(used), 'aria-label': 'RAM in use', style: 'width:100%' })),
-      tile('GPU', gpu ? gpu.name + (gpu.memoryTotalMb != null ? ' (' + mb(gpu.memoryTotalMb) + ')' : '') : (m.accelerator === 'apple-silicon' ? 'Apple silicon (shared memory)' : 'None detected')),
-      tile('Storage', m.disk && m.disk.freeBytes != null ? gb(m.disk.freeBytes) + ' free' : unavailable)));
+      on('hfDiscovery') ? h('button', { class: 'act quiet', id: 'browse-models', onclick: function () { browseModels = !browseModels; refresh(); } }, browseModels ? 'Hide browse' : 'Browse models') : null)];
     if (setupFailed && inst.length > 0) nodes.push(h('div', { class: 'banner', role: 'alert', id: 'setup-failed' }, 'Automatic setup stopped: ' + ((rt.setup || {}).error || 'unknown error') + ' ' + rt.help.recover + ' Choose a model below, or ', h('button', { class: 'act', id: 'setup-retry', onclick: function () { api('/api/setup/auto', { method: 'POST' }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Try again')));
     if (browseModels) nodes.push(variantsCard(d));
     if (inst.length === 0) { nodes.push(statusCard(d)); var first = onboardingCard(d); if (first) nodes.push(first); return nodes; }
@@ -1191,7 +1219,7 @@
     if (rt.download) { curBody.push(progressBox(rt.download)); if (!fast) fast = setInterval(refresh, 1000); }
     if (rt.failedDownload) curBody.push(h('div', { class: 'banner' }, 'The download of ' + rt.failedDownload.name + ' did not finish: ' + rt.failedDownload.error + ' Nothing is lost. Start it again and it continues from where it stopped.'));
     nodes.push(h('section', { class: 'card', id: 'current-model' }, h('h2', { class: 'cap' }, 'Current model'), curBody));
-    nodes.push(localSetupCard(d, rt));
+    nodes.push(disclosure('model-check', 'Quick setup check', localSetupCard(d, rt)));
 
     var rows = [];
     inst.forEach(function (mo) {
@@ -1219,7 +1247,7 @@
     var have = {}; inst.forEach(function (x) { have[x.name] = true; });
     var more = recs ? recs.models.filter(function (c) { return !have[c.name] && c.fit !== 'too_large'; }) : [];
     var FITWORD = { fits: 'Good fit', tight: 'Tight fit' };
-    nodes.push(h('section', { class: 'card', id: 'recommended-models' }, h('h2', { class: 'cap' }, 'Recommended for your computer'),
+    if (on('hfDiscovery')) nodes.push(h('section', { class: 'card', id: 'recommended-models' }, h('h2', { class: 'cap' }, 'Recommended for your computer'),
       recs === null ? h('p', { class: 'muted' }, 'Looking for models that fit this computer\u2026')
         : more.length === 0 ? h('p', { class: 'muted' }, recs.offline ? 'Hugging Face could not be reached, so no recommendation can be made now.' : 'No other listed model fits this computer.')
         : h('table', null, h('tbody', null, more.map(function (c) {
@@ -1233,58 +1261,34 @@
 
   // ---- Settings summary: API address, recent requests, and what is automatic. Everything else is under Advanced settings. ----
   function renderSettingsHome(d) {
-    var o = d.overview, rt = o.runtime, g = o.gateway, s = d.settings, hostedOn = !!(s.hosted && s.hosted.enabled), entries = (d.requests.entries || []).slice(0, 3);
-    var copied = h('span', { class: 'muted', role: 'status' }, '');
+    var o = d.overview, rt = o.runtime, s = d.settings, hostedOn = !!(s.hosted && s.hosted.enabled);
     function line(label, value) { return h('div', { class: 'set-row' }, h('div', null, label), h('div', { class: 'row' }, value)); }
     function link(text, v, sb) { return h('button', { class: 'act quiet', onclick: function () { show(v, sb); } }, text); }
-    var nodes = [h('h2', { class: 'page-title' }, 'Settings')];
-    nodes.push(h('section', { class: 'card', id: 'api-connections' }, h('h2', { class: 'cap' }, 'API & connections'),
-      line('API status', rt.apiReady ? pill('Ready', 'ok') : pill(STAGE_LABEL[rt.stage] || rt.stage, 'neutral')),
-      line('API address', [h('code', null, g.baseUrl.replace(/^https?:\/\//, '')), h('button', { class: 'act quiet', onclick: function () {
-        var done = function (ok) { copied.textContent = ok ? 'Copied' : 'Copy failed. Select the address and copy it.'; };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(g.baseUrl).then(function () { done(true); }, function () { done(false); }); else done(false);
-      } }, 'Copy'), copied]),
-      line('API keys', [h('span', { class: 'muted' }, d.clients.length ? d.clients.length + ' active' : 'None yet'), link('Manage', 'ai-api', 'connect')])));
-    function ms1(v) { return v == null ? unavailable : (v / 1000).toFixed(1) + 's'; }
-    nodes.push(h('section', { class: 'card', id: 'request-history' }, h('h2', { class: 'cap' }, 'Request history'),
-      entries.length === 0 ? h('p', { class: 'muted' }, 'No requests yet. Chat or send one through the Local API to see it here.')
-        : h('table', null, h('thead', null, h('tr', null, ['Time', 'Model', 'Latency', 'TTFT', 'Speed'].map(function (t) { return h('th', null, t); }))),
-          h('tbody', null, entries.map(function (e) {
-            var sp = e.decodeTokensPerSecond != null ? e.decodeTokensPerSecond + ' t/s' : e.tokensPerSecond != null ? '~' + e.tokensPerSecond + ' t/s' : unavailable;
-            return h('tr', null, h('td', null, new Date(e.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })), h('td', null, e.model || unavailable), h('td', null, ms1(e.latencyMs)), h('td', null, ms1(e.ttftMs)), h('td', null, sp));
-          }))),
-      h('div', { class: 'row', style: 'margin-top:0.5rem' }, link('View history', 'workloads', 'requests'))));
-    var bkOn = on('cloudBackup') && o.backup && o.backup.enabled;
-    nodes.push(h('section', { class: 'card', id: 'runtime-permissions' }, h('h2', { class: 'cap' }, 'Runtime & permissions'),
-      line('Runtime', h('span', null, rt.label)), line('Hardware detection', h('span', { class: 'muted' }, 'Automatic')), line('Model selection', h('span', { class: 'muted' }, 'Automatic')),
-      line('Tool permissions', link('Manage', 'ai-api', 'capabilities')),
-      line('Hosted fallback', sw('hosted-fallback', hostedOn, 'Hosted fallback', function (cb) { setHosted(cb, null); })),
-      line('Paid cloud compute', on('cloudBackup') ? [pill(bkOn ? 'On' : 'Off', bkOn ? 'warn' : 'neutral'), link('Manage', 'compute', 'backup')] : pill('Off', 'neutral')),
-      h('p', { class: 'muted' }, 'Paid cloud compute stays off until you set it up, approve sending requests and set a monthly limit.')));
-    nodes.push(h('div', { class: 'row' }, h('button', { class: 'act quiet', id: 'open-advanced', onclick: function () { show('settings', 'advanced'); } }, 'Advanced settings')));
-    return nodes;
+    var cloud = on('cloudBackup'), bkOn = cloud && o.backup && o.backup.enabled;
+    return [h('section', { class: 'card', id: 'runtime-permissions' }, h('h2', { class: 'cap' }, 'Runtime & permissions'),
+      on('skills') ? [line('Tool permissions', link('Manage', 'ai-api', 'capabilities')),
+        line('Hosted fallback', sw('hosted-fallback', hostedOn, 'Hosted fallback', function (cb) { setHosted(cb, null); }))] : null,
+      cloud ? [line('Paid cloud compute', [pill(bkOn ? 'On' : 'Off', bkOn ? 'warn' : 'neutral'), link('Manage', 'compute', 'backup')]),
+        h('p', { class: 'muted' }, 'Paid cloud compute stays off until you set it up, approve sending requests and set a monthly limit.')] : null)];
   }
 
 
-  // Navigation follows the Badgr dashboard: Overview, Workloads, AI API, Compute, Settings. The cards below keep
-  // their own renderers; HOME says which section each card belongs to. A card with no heading stays with the card
-  // before it, and a heading that is not listed lands in Settings, so nothing can disappear from the page.
-  // Seven local tabs. Each tab shows one page; the page keys (view/sub) are what the renderers below already use. Compute is a
-  // later-release tab, built here but shown only when its feature is on (see FEATURES, loaded from /api/overview).
-  var TABS = { overview: ['overview', 'summary'], chat: ['ai-api', 'playground'], models: ['workloads', 'models'], skills: ['ai-api', 'capabilities'], settings: ['settings', 'privacy'], compute: ['compute', 'computer'] };
-  var TAB_FEATURE = { chat: 'playground', models: 'localInference', compute: 'computeDashboard' };
-  // Settings is one tab. Its summary page links to the existing pages: API address and keys, request history, and Advanced settings (runtime, logging, cloud backup). Skills has its own tab.
-  var SETTINGS_SUBS = [['settings', 'privacy', 'Settings'], ['ai-api', 'connect', 'API and keys'], ['workloads', 'requests', 'Request history'], ['settings', 'advanced', 'Advanced settings']];
-  function inSettings(v, sb) { return SETTINGS_SUBS.some(function (t) { return t[0] === v && t[1] === sb; }) || (v === 'compute' && sb === 'backup'); }
-  var FEATURES = {};
-  function on(name) { return FEATURES[name] === true; }
-  var NAV = {
-    overview: [['summary', 'Summary']],
-    workloads: [['models', 'Models'], ['requests', 'Requests']],
-    'ai-api': [['connect', 'Connect apps'], ['playground', 'Playground'], ['capabilities', 'Tools']],
-    compute: [['computer', 'This computer'], ['backup', 'Cloud backup'], ['gpu', 'Your GPU']],
-    settings: [['privacy', 'Settings']]
+  // Three screens, one per thing a person wants to do: use AI (and connect apps to it), find the best model, and see their
+  // computing power. There are no other pages: supporting functions are sections that open in place, and Settings is a dialog.
+  // This structure is fixed (docs/badgr-local.md, "Screens"): a new function goes into a section, not onto a new page.
+  var SCREENS = ['ai-api', 'benchmark', 'compute'];
+  var SCREEN_FEATURE = { benchmark: 'localInference', compute: 'hardwareInfo' };
+  // Every address this page has ever had, as [screen, section]. The command line opens #ai-api/playground and #benchmark.
+  var ROUTES = {
+    overview: ['ai-api'], 'overview/summary': ['ai-api'], 'ai-api': ['ai-api'], 'ai-api/playground': ['ai-api', 'chat'], 'ai-api/connect': ['ai-api', 'connect'],
+    'ai-api/capabilities': ['ai-api', 'tools'], 'workloads/models': ['ai-api', 'models'], 'workloads/requests': ['ai-api', 'api'],
+    benchmark: ['benchmark'], 'benchmark/run': ['benchmark'],
+    compute: ['compute'], 'compute/computer': ['compute'], 'compute/backup': ['compute', 'backup'], 'compute/gpu': ['compute', 'gpu'],
+    settings: ['ai-api', 'settings'], 'settings/privacy': ['ai-api', 'settings'], 'settings/advanced': ['ai-api', 'settings']
   };
+  // The server's defaults, used until it answers. It still refuses anything that is turned off.
+  var FEATURES = { localInference: true, hfDiscovery: true, playground: true, aiApi: true, skills: true, requestMonitoring: true, hardwareInfo: true };
+  function on(name) { return FEATURES[name] === true; }
   function updateHeader() {
     api('/api/overview').then(function (o) {
       var rt = o.runtime, el = document.getElementById('hdr-status'); if (!el) return;
@@ -1293,19 +1297,45 @@
       el.title = (rt.activeModel ? 'Active model: ' + rt.activeModel : 'No model running');
     }, function () { var el = document.getElementById('hdr-status'); if (el) el.textContent = 'Badgr Local is not responding'; });
   }
+  // Low memory: shown above every screen. Apps are closed only by these buttons.
+  var memoryNote = '', memoryHidden = null, memoryShown = '';
+  function paintMemory() {
+    api('/api/memory').then(function (m) {
+      var box = document.getElementById('memory-alert');
+      var show = m.active && memoryHidden !== m.since;
+      var key = JSON.stringify([show, m.why, memoryNote, (m.apps || []).map(function (a) { return [a.id, gb(a.bytes), a.closable, a.ticket]; })]);
+      if (key === memoryShown) return;    // unchanged: a redraw would move a button under the pointer
+      memoryShown = key;
+      box.hidden = !show;
+      if (!show) { box.replaceChildren(); return; }
+      box.replaceChildren(
+        h('p', null, h('strong', null, 'Your computer is running low on memory: ' + m.why + '.'), ' Close something you are not using.'),
+        h('div', null, m.apps.map(function (a) {
+          return h('div', { class: 'row' }, h('span', null, a.name + ' \u00b7 ' + gb(a.bytes)), a.closable ? h('button', { class: 'act quiet', onclick: function () { closeApp(a); } }, 'Close') : h('span', { class: 'muted' }, 'Close it yourself'));
+        })),
+        m.apps.length ? '' : h('p', null, 'No app could be listed. Close one yourself.'),
+        memoryNote ? h('p', { id: 'memory-note' }, memoryNote) : '',
+        h('button', { class: 'act quiet', onclick: function () { memoryHidden = m.since; paintMemory(); } }, 'Dismiss'));
+    }, function () {});
+  }
+  function closeApp(a) {
+    if (!confirm('Ask ' + a.name + ' to close? Save your work first.')) return;
+    memoryNote = 'Closing ' + a.name + '...'; paintMemory();
+    api('/api/memory/close', { method: 'POST', body: { id: a.id, ticket: a.ticket } }).then(function (r) { memoryNote = r.message; }, function (e) { memoryNote = e.message; }).then(paintMemory);
+  }
+  setInterval(paintMemory, 4000); paintMemory();
   function applyTabs() {
-    Object.keys(TAB_FEATURE).forEach(function (id) { var b = document.getElementById('tab-' + id); if (b) b.hidden = !on(TAB_FEATURE[id]); });
+    Object.keys(SCREEN_FEATURE).forEach(function (id) { document.getElementById('tab-' + id).hidden = !on(SCREEN_FEATURE[id]); });
   }
   var HOME = {
     'Local AI status': 'workloads/models', 'Get started': 'workloads/models', 'Setting up': 'workloads/models', 'Model compatibility': 'compute/computer', 'Runtime': 'settings/advanced',
     'Machine': 'compute/computer', 'Models': 'workloads/models', 'Choose a model variant': 'workloads/models',
     'Backup inference': 'compute/backup', 'Backup inference with Badgr Cloud': 'compute/backup', 'Backup model (advanced: any OpenAI-compatible provider)': 'compute/backup',
-    'Connect any application': 'ai-api/connect', 'Hardware': 'compute/computer', 'Applications and agents': 'ai-api/connect',
+    'Address and settings': 'ai-api/connect', 'Hardware': 'compute/computer', 'Applications and agents': 'ai-api/connect',
     'Become a compute provider': 'compute/gpu', 'Connect this GPU to Badgr': 'compute/gpu',
-    'Performance: hardware right now': 'workloads/requests', 'Performance: speed by model': 'workloads/requests',
-    'Local API': 'ai-api/connect', 'Badgr Local API keys': 'ai-api/connect', 'Logging and access': 'settings/advanced', 'Use this computer from your other devices': 'settings/advanced'
+    'Performance: speed by model': 'workloads/requests',
+    'Badgr Local API keys': 'ai-api/connect', 'Logging and access': 'settings/advanced', 'Use this computer from your other devices': 'settings/advanced'
   };
-  var SOURCES = { 'workloads/models': ['overview'], 'ai-api/connect': ['overview', 'settings'], 'compute/computer': ['overview'], 'compute/backup': ['overview', 'settings'], 'compute/gpu': ['overview', 'settings'], 'settings/keys': ['settings'], 'settings/advanced': ['settings'] };
   function placeNodes(nodes, fallback) {
     var at = fallback, out = {};
     nodes.forEach(function (n) {
@@ -1321,12 +1351,14 @@
     return found;
   }
   // ---- Overview: the landing page. It says what Badgr is (a local AI and its API), whether it works, and the next step: connect an app. ----
-  var guide = null, guideLabel = '', focusApps = false, guideJustOpened = false;
+  var guide = null, guideLabel = '', guideJustOpened = false;
   var CONTAINER_NOTE = 'If the app runs in a container or on another computer, 127.0.0.1 points at that container or computer, not this one. Use an address it can reach, turn on "Allow other computers" in Settings (keys are still required), then restart Badgr Local.';
   var APPS = {
     'open-webui': { name: 'Open WebUI', blurb: 'Chat interface', button: 'Connect', title: 'Connect Open WebUI', intro: 'Use Open WebUI as your chat interface. Badgr runs the AI model behind it.', open: 'Open Open WebUI\'s connection settings.', untested: true, container: true },
     openclaw: { name: 'OpenClaw', blurb: 'AI assistant', button: 'Connect', title: 'Connect OpenClaw', intro: 'Use OpenClaw as your AI assistant. Badgr provides the AI model behind it.', open: 'Open OpenClaw\'s model or provider settings.', untested: true, container: true },
     other: { name: 'Other compatible apps', blurb: 'Enter the address and key', button: 'Connect', title: 'Connect another app', intro: 'Any app that supports an OpenAI-compatible connection can use Badgr.', open: 'Open the app\'s connection or model provider settings.', container: true },
+    opencode: { name: 'OpenCode', blurb: 'Coding agent', button: 'Connect', title: 'Connect OpenCode', intro: 'Let OpenCode write code with the model on this computer. No paid model is used.', command: 'badgr local connect opencode' },
+    cline: { name: 'Cline', blurb: 'Coding agent', button: 'Connect', title: 'Connect Cline', intro: 'Let Cline use the model on this computer. No paid model is used.', command: 'badgr local connect cline' },
     api: { name: 'Your own app', blurb: 'OpenAI API', button: 'View API', title: 'Use the API in your own app', intro: 'Badgr Local speaks the OpenAI API, so the OpenAI libraries for Python, JavaScript and other languages work with it.' }
   };
   function connectGuide(o, msg) {
@@ -1347,10 +1379,12 @@
       } }, 'Create key')];
     }
     var keyRow = row('API key', keyBody);
-    var keyNote = lastKey ? null : h('p', { class: 'muted', id: 'guide-key-note' }, (o.clients.length ? 'You have ' + o.clients.length + ' key' + (o.clients.length === 1 ? '' : 's') + '. ' : 'You have no keys yet. ') + 'A key is shown only when it is created, so create a new one for this app. Revoke keys you no longer use in Settings.');
+    var keyNote = lastKey ? null : h('p', { class: 'muted', id: 'guide-key-note' }, (o.clients.length ? 'You have ' + o.clients.length + ' key' + (o.clients.length === 1 ? '' : 's') + '. ' : 'You have no keys yet. ') + 'A key is shown only when it is created, so create a new one for this app. Revoke keys you no longer use below.');
     var kids = [h('h2', { class: 'cap' }, app.title), h('p', { class: 'sub' }, app.intro)];
     if (!rt.apiReady) kids.push(h('div', { class: 'banner', id: 'guide-not-ready' }, 'Badgr is not running a model yet, so the app cannot get answers. Start one in Models.'));
-    if (guide === 'api') {
+    if (app.command) {
+      kids.push(h('p', null, 'In a terminal, run this command. It fills in the settings and gives the app a key that only works with models on this computer.'), codeBlock('guide-command', app.command));
+    } else if (guide === 'api') {
       var py = 'from openai import OpenAI\n\nclient = OpenAI(base_url="' + base + '", api_key="' + keyPlaceholder + '")\nreply = client.chat.completions.create(model="' + model + '", messages=[{"role": "user", "content": "Hello"}])\nprint(reply.choices[0].message.content)';
       var js = 'const res = await fetch("' + base + '/chat/completions", {\n  method: "POST",\n  headers: { "Authorization": "Bearer ' + keyPlaceholder + '", "Content-Type": "application/json" },\n  body: JSON.stringify({ model: "' + model + '", messages: [{ role: "user", content: "Hello" }] })\n});\nconsole.log((await res.json()).choices[0].message.content);';
       var curl = 'curl ' + base + '/chat/completions \\\n  -H "Authorization: Bearer ' + keyPlaceholder + '" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"model": "' + model + '", "messages": [{"role": "user", "content": "Hello"}]}\'';
@@ -1373,84 +1407,493 @@
     if (!box || !guide || !guideOverview) return;
     box.replaceChildren.apply(box, connectGuide(guideOverview, h('span', { class: 'muted', role: 'status', id: 'guide-status' }, '')).filter(Boolean));
   }
-  function appTile(key, o) {
-    var app = APPS[key];
-    return h('div', { class: 'tile', id: 'app-' + key }, h('strong', null, app.name), h('span', { class: 'sub' }, app.blurb),
-      h('div', { class: 'row' }, h('button', { class: 'act', id: 'connect-' + key, onclick: function () { guide = key; guideLabel = ''; lastKey = null; guideJustOpened = true; refresh(); } }, app.button)));
+  function appButton(key) {
+    return h('button', { class: 'act quiet', id: 'connect-' + key, onclick: function () { guide = key; guideLabel = ''; lastKey = null; guideJustOpened = true; refresh(); } }, key === 'other' ? 'Other apps' : APPS[key].name);
   }
-  function homeCard(d) {
-    var o = d.overview, rt = o.runtime, g = o.gateway;
-    if (setupActive(o) || (!o.runtime.apiReady && (o.runtime.setup || {}).phase === 'failed')) return [setupCard(o)];
-    var ready = readyCard({ overview: o, caps: d.caps, search: d.search }); if (ready) return [ready];
+  function appCards(o) {
     guideOverview = o;
-    var copied = h('span', { class: 'muted', role: 'status' }, '');
-    function line(label, value) { return h('div', { class: 'set-row' }, h('div', null, label), h('div', { class: 'row' }, value)); }
-    var active = (o.ollama.installed || []).filter(function (m) { return m.name === rt.activeModel; })[0];
-    var skills = skillsStateFor(!!(d.settings && d.settings.automaticCapabilities), active && active.toolSupport);
-    var running = rt.apiReady && rt.modelRunning;
-    var buttons = [h('button', { class: 'act', id: 'connect-app', onclick: function () { var el = document.getElementById('connect-apps'); if (el && el.scrollIntoView) el.scrollIntoView(); } }, 'Connect an app'),
-      h('button', { class: 'act quiet', id: 'try-playground', onclick: function () { show('ai-api', 'playground'); } }, 'Try Playground')];
-    if (!running) buttons.push(h('button', { class: 'act quiet', id: 'choose-model', onclick: function () { show('workloads', 'models'); } }, 'Open Models'));
-    var nodes = [h('div', null, h('h2', { class: 'page-title' }, running ? 'Your local AI is ready' : 'Your local AI'), h('p', { class: 'sub' }, 'Run AI on your computer. Connect your favourite apps.')),
-      h('section', { class: 'card', id: 'local-ai' }, h('h2', { class: 'cap' }, 'Local AI'),
-        line('Model', [h('span', { id: 'local-model' }, rt.activeModel || 'None running'), running ? pill('Running', 'ok') : pill(STAGE_LABEL[rt.stage] || rt.stage, 'neutral')]),
-        line('API', [h('code', { id: 'local-address' }, g.baseUrl), h('button', { class: 'act quiet', id: 'copy-address', onclick: function () { copyText(g.baseUrl, copied, 'the address'); } }, 'Copy'), copied]),
-        line('Tools', h('span', { id: 'local-skills', title: skills.title }, skills.text.replace(/^Tools: /, ''))),
-        h('div', { class: 'row', style: 'margin-top:0.6rem' }, buttons))];
-    if (!rt.apiReady) { var st = statusCard(o); nodes.push(st); var first = onboardingCard(o); if (first) nodes.push(first); }
-    if (guide) { var box = h('section', { class: 'card', id: 'connect-guide' }); box.replaceChildren.apply(box, connectGuide(o, h('span', { class: 'muted', role: 'status', id: 'guide-status' }, '')).filter(Boolean)); nodes.push(box); }
-    nodes.push(h('section', { class: 'card', id: 'connect-apps' }, h('h2', { class: 'cap' }, 'Connect an app'),
-      h('div', { class: 'tiles' }, appTile('open-webui'), appTile('openclaw'), appTile('api')),
-      h('details', { id: 'more-apps', style: 'margin-top:0.7rem' }, h('summary', null, 'More apps'), h('div', { class: 'tiles', style: 'margin-top:0.6rem' }, appTile('other')))));
-    nodes.push(h('section', { class: 'card', id: 'earn-gpu' }, h('h2', { class: 'cap' }, 'Earn with your GPU'),
-      h('p', { class: 'sub' }, 'Have spare GPU time? Connect compatible hardware to Badgr and earn.'),
-      h('a', { class: 'act quiet', id: 'earn-gpu-link', href: 'https://aibadgr.com/earn', target: '_blank', rel: 'noopener' }, 'Earn with your GPU')));
-    var f = machineFacts(o);
-    nodes.push(h('div', { class: 'pg-foot', id: 'overview-foot' }, h('span', null, h('span', { class: 'dot' }), 'Local'), h('span', null, 'RAM ', h('b', null, f.ram)), h('span', null, 'GPU: ', h('b', null, f.gpu)), h('span', null, 'Local cost ', h('b', null, '$0'))));
+    var out = [h('section', { class: 'card', id: 'connect-apps' }, h('h2', null, 'Connect your applications'),
+      h('div', { class: 'row' }, ['opencode', 'cline', 'openclaw', 'open-webui', 'api', 'other'].map(appButton)))];
+    if (guide) { var box = h('section', { class: 'card', id: 'connect-guide' }); box.replaceChildren.apply(box, connectGuide(o, h('span', { class: 'muted', role: 'status', id: 'guide-status' }, '')).filter(Boolean)); out.push(box); }
+    return out;
+  }
+  // Earning from spare hardware is part of Compute.
+  // ---- connected devices and using them: the existing CLI does the work; the page shows the exact command ----
+  var devices = null, deviceId = '', devicesBusy = false;
+  function command(text) {
+    return h('div', { class: 'cmd' }, h('code', null, text), h('button', { class: 'act quiet', onclick: function (ev) { copyText(text, ev.currentTarget, 'the command'); } }, 'Copy'));
+  }
+  // Commands name a device by its node ID, never by its display name: a name may hold spaces or shell characters, or be
+  // shared by two devices. Anything that is not a plain node ID is not put into a command.
+  function usable(d) { return typeof d.nodeId === 'string' && /^node_[A-Za-z0-9_-]{1,64}$/.test(d.nodeId); }
+  function target() { return deviceId || 'node_YOUR_NODE_ID'; }
+  function findDevices() {
+    devicesBusy = true; refresh();
+    api('/api/devices', { method: 'POST', body: {} }).then(function (r) { devices = r; }, function (e) { devices = { ok: false, reason: e.message }; }).then(function () {
+      devicesBusy = false;
+      var found = devices.ok ? devices.devices.filter(usable) : [];
+      if (!found.some(function (d) { return d.nodeId === deviceId; })) deviceId = found.length ? found[0].nodeId : '';
+      refresh();
+    });
+  }
+  function devicesCard() {
+    var list = devices && devices.ok ? devices.devices : [];
+    return h('section', { class: 'card', id: 'devices' }, h('h2', null, 'Connected devices'),
+      list.map(function (d) {
+        return h('div', { class: 'set-row' }, h('div', null, h('strong', null, d.name), h('div', { class: 'muted' }, [d.gpu ? (d.gpuCount > 1 ? d.gpuCount + ' \u00d7 ' : '') + d.gpu : null, d.visibility === 'private' ? 'Private' : d.visibility, usable(d) ? d.nodeId : null].filter(Boolean).join(' \u00b7 '))),
+          pill(d.online ? 'Online' : 'Offline', d.online ? 'ok' : 'warn'));
+      }),
+      devices && devices.ok && !list.length ? h('p', { class: 'muted' }, 'No devices are connected to your account yet.') : null,
+      devices && !devices.ok ? h('p', { class: 'banner', role: 'alert' }, devices.reason) : null,
+      h('div', { class: 'row' }, h('button', { class: 'act quiet', id: 'show-devices', disabled: devicesBusy, onclick: findDevices }, devicesBusy ? 'Looking\u2026' : devices ? 'Refresh devices' : 'Show my devices')),
+      devices ? null : h('p', { class: 'muted' }, 'Asks your Badgr account through the Badgr CLI. Nothing is sent until you press it.'),
+      disclosure('connect-device', '+ Connect a device', h('div', null,
+        h('p', null, 'For private use on your own machine. On that machine (Linux with an NVIDIA or AMD/ROCm GPU), run:'),
+        command('npm install -g badgr-cli'), command('badgr login'), command('badgr connect private'), command('badgr node list'))));
+  }
+  function useCard() {
+    var found = devices && devices.ok ? devices.devices.filter(usable) : [];
+    var pick = found.length > 1 ? h('select', { 'aria-label': 'Device', id: 'use-device', onchange: function () { deviceId = pick.value; pick.blur(); refresh(); } }, found.map(function (d) { var op = h('option', { value: d.nodeId }, d.name + ' (' + d.nodeId + ')'); if (d.nodeId === deviceId) op.selected = true; return op; })) : null;
+    return h('section', { class: 'card', id: 'use-compute' }, h('h2', null, 'Use your compute'), pick,
+      h('div', { class: 'row' }, on('aiApi') ? h('button', { class: 'act', id: 'use-connect-app', onclick: function () { show('ai-api', 'connect'); } }, 'Connect an app') : null),
+      disclosure('use-run', 'Run a job', h('div', null, h('p', { class: 'muted' }, 'Run your own code on the connected device.'), command('badgr run . --cmd "python train.py" --target ' + target() + ' --max-cost 5'))),
+      disclosure('use-serve', 'Serve a model', h('div', null, h('p', { class: 'muted' }, 'Keep a model endpoint running on the connected device.'), command('badgr serve Qwen/Qwen2.5-7B-Instruct --target ' + target() + ' --max-cost 5'))),
+      deviceId ? null : h('p', { class: 'muted', id: 'use-no-id' }, 'Press Show my devices to fill in your node ID, or copy it from badgr node list.'),
+      h('p', { class: 'muted' }, 'Keep --target: without it, these commands use paid cloud capacity.'));
+  }
+  function earnCard() {
+    return h('section', { class: 'card', id: 'earn-gpu' }, h('h2', null, 'Earn from spare compute'),
+      h('p', { class: 'sub' }, 'Optional. Separate from private use and needs its own enrolment: your machine would run paid jobs under the supplier terms.'),
+      disclosure('earn-how', 'How to enrol', h('div', null, command('badgr connect supply'),
+        h('a', { id: 'earn-gpu-link', href: 'https://aibadgr.com/earn', target: '_blank', rel: 'noopener' }, 'Read the terms'))));
+  }
+
+  // This computer at a glance: what it is doing now, from real readings.
+  function computerCard(x, o) {
+    var f = machineFacts(o), m = o.machine;
+    function meter(name, percent) {
+      return h('div', { class: 'meter' }, h('span', null, name), h('progress', { max: '100', value: String(percent == null ? 0 : Math.round(percent)), 'aria-label': name + ' in use' }), h('span', null, percent == null ? unavailable : Math.round(percent) + '%'));
+    }
+    var share = function (used, total) { return x && used != null && total ? used / total * 100 : null; };
+    return h('section', { class: 'card', id: 'computer' }, h('h2', null, 'This computer'),
+      h('p', { class: 'sub', id: 'computer-state' }, x && x.model ? 'Running a model' : 'No model running'),
+      h('p', { class: 'sub' }, f.gpu === 'N/A' || !m.gpus.length ? (m.accelerator === 'apple-silicon' ? 'Apple silicon' : 'No GPU detected') : f.gpu),
+      meter('GPU', x ? x.gpuPercent : null), meter('VRAM', share(x && x.vramUsedBytes, x && x.vramTotalBytes)), meter('RAM', share(x && x.ramUsedBytes, x && x.ramTotalBytes)), meter('CPU', x ? x.cpuPercent : null));
+  }
+  // ---- Benchmark: the command line's engine, with its plan and questions answered here. ----
+  var benchMax = 3, benchAgain = false, benchPicks = {}, benchCustom = false, benchDefaulted = false, benchCard = null, benchOpen = {};
+  var BENCH_LABEL = { coding: 'Coding', reasoning: 'Reasoning', general: 'General' };
+  function benchPost(path, body) { api(path, { method: 'POST', body: body || {} }).then(refresh).catch(function (e) { alert(e.message); refresh(); }); }
+  function shortModel(name) { return name.replace(/^hf\.co\//, ''); }
+  function benchScore(r, task) {
+    if (task === 'coding') return r.coding ? r.coding.passed + '/' + r.coding.total : '-';
+    var parts = (task === 'reasoning' ? ['gsm8k'] : ['mmlu', 'ifeval']).map(function (e) { return r.evals && r.evals[e]; });
+    if (parts.some(function (p) { return !p || !p.n; })) return '-';
+    return parts.reduce(function (s, p) { return s + p.correct; }, 0) + '/' + parts.reduce(function (s, p) { return s + p.n; }, 0);
+  }
+  function useModel(model, task) {
+    api('/api/models/' + encodeURIComponent(model) + '/load', { method: 'POST', body: { task: task, verify: true } }).then(function () { play.model = model; try { localStorage.removeItem('badgr-setup-pending'); } catch (e) {} show('ai-api', 'playground'); }).catch(function (e) { alert(e.message); });
+  }
+  function cardImage() {
+    return fetch('/api/benchmark/card', { headers: { 'x-badgr-local': '1' } }).then(function (r) { if (!r.ok) throw new Error('No result card yet.'); return r.text(); }).then(function (svg) {
+      var url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+      return new Promise(function (resolve, reject) {
+        var img = new Image();
+        img.onload = function () { var c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d').drawImage(img, 0, 0); c.toBlob(function (png) { URL.revokeObjectURL(url); if (png) resolve(png); else reject(new Error('Could not make the image.')); }, 'image/png'); };
+        img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Could not make the image.')); };
+        img.src = url;
+      });
+    }).then(function (png) { var a = document.createElement('a'); a.href = URL.createObjectURL(png); a.download = 'badgr-benchmark.png'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000); });
+  }
+  function showCard() {
+    fetch('/api/benchmark/card', { headers: { 'x-badgr-local': '1' } }).then(function (r) { if (!r.ok) throw new Error('No result card yet.'); return r.text(); })
+      .then(function (svg) { if (benchCard) URL.revokeObjectURL(benchCard); benchCard = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); refresh(); }).catch(function (e) { alert(e.message); });
+  }
+  function disclosure(key, title, kids) {
+    var el = h('details', { id: key }, h('summary', null, title), kids);
+    if (benchOpen[key]) el.setAttribute('open', '');
+    el.addEventListener('toggle', function () { benchOpen[key] = el.open; });
+    return el;
+  }
+  function benchQuestion(q) {
+    var answer = function (value) { benchPost('/api/benchmark/answer', { id: q.id, value: value }); };
+    if (q.kind === 'choose') {
+      return h('section', { class: 'card', id: 'bench-choose' }, h('h2', null, q.text),
+        q.models.map(function (m, i) {
+          var box = h('input', { type: 'checkbox', id: 'bench-pick-' + i }); box.checked = !!benchPicks[i];
+          box.addEventListener('change', function () { benchPicks[i] = box.checked; });
+          return h('div', { class: 'set-row' }, h('label', null, box, ' ' + shortModel(m.model)), h('span', { class: 'muted' }, m.installed ? 'Installed' : gb(m.sizeBytes) + ' download'));
+        }),
+        h('div', { class: 'row' }, h('button', { class: 'act', id: 'bench-picked', onclick: function () { answer(Object.keys(benchPicks).filter(function (i) { return benchPicks[i]; }).map(Number)); } }, 'Compare these')));
+    }
+    return h('section', { class: 'card', id: 'bench-question' }, h('p', null, q.text),
+      h('div', { class: 'row' }, h('button', { class: 'act', id: 'bench-yes', onclick: function () { answer(true); } }, 'Yes'),
+        h('button', { class: 'act quiet', id: 'bench-no', onclick: function () { answer(false); } }, 'No')));
+  }
+  function settingsText(s) { return 'context ' + s.contextTokens + ', KV cache ' + s.kvCache + (s.gpuLayers == null ? ', automatic GPU/CPU split' : ', all layers on the GPU') + (s.batchSize ? ', batch ' + s.batchSize : '') + (s.cpuMoe ? ', expert weights on the CPU' : ''); }
+  function changeText(s) {
+    var b = s.before, a = s.after; if (!b || !a) return null;
+    var parts = [['Speed', 'tokensPerSecond', function (v) { return v + ' tok/s'; }], ['Prompt reading', 'promptTokensPerSecond', function (v) { return v + ' tok/s'; }], ['Memory', 'memoryBytes', gb], ['Context', 'contextTokens', String]]
+      .filter(function (p) { return b[p[1]] != null && a[p[1]] != null && p[2](b[p[1]]) !== p[2](a[p[1]]); }).map(function (p) { return p[0] + ' ' + p[2](b[p[1]]) + ' \u2192 ' + p[2](a[p[1]]); });
+    return parts.length ? 'Before \u2192 after: ' + parts.join(' \u00b7 ') : 'No change from the default settings.';
+  }
+  function tuned(d, task, w) { var s = d.optimised && d.optimised[task]; return s && s.model === w.model ? h('div', { id: 'bench-settings-' + task }, h('div', { style: 'font-weight:700' }, changeText(s)), h('div', { class: 'muted' }, 'Best tested settings: ' + settingsText(s))) : null; }
+  function settingsTable(r) {
+    return disclosure('bench-tried-' + r.runtime + '-' + r.model, 'Settings tried: ' + shortModel(r.model), h('div', { style: 'overflow:auto' }, h('table', null,
+      h('thead', null, h('tr', null, ['Settings', 'Speed', 'First response', 'RAM', 'VRAM', 'Correct', 'Long prompt'].map(function (t) { return h('th', null, t); }))),
+      h('tbody', null, r.configurations.map(function (c) {
+        return h('tr', null, h('td', null, settingsText(c)), h('td', null, c.tokensPerSecond == null ? unavailable : c.tokensPerSecond + ' tok/s'), h('td', null, ms(c.ttftMs)),
+          h('td', null, c.peakRamBytes == null ? unavailable : gb(c.peakRamBytes)), h('td', null, c.peakVramBytes == null ? unavailable : gb(c.peakVramBytes)),
+          h('td', null, c.of ? c.correct + '/' + c.of : '-'), h('td', null, c.status !== 'measured' ? c.reason : c.recalled == null ? '-' : c.recalled ? 'Passed' : 'Failed'));
+      })))));
+  }
+  function stageStrip(d) {
+    if (!d.stage) return null;
+    var plan = d.plan, p = d.progress || {}, done = d.stage === 'results';
+    var past = d.stage === 'test' || d.stage === 'optimise' || done;
+    var downloading = p.current && p.current.doing === 'Downloading' && d.status === 'running';
+    var steps = [
+      ['find', 'Discovery', !!plan || past, d.stage === 'find'],
+      ['download', 'Download', past && !downloading && (!plan || (p.downloaded || 0) >= plan.downloads), downloading || d.stage === 'approve'],
+      ['test', 'Testing', d.stage === 'optimise' || done, d.stage === 'test' && !downloading],
+      ['optimise', 'Optimise', done, d.stage === 'optimise']];
+    return h('ol', { id: 'bench-stages', style: 'display:flex;flex-wrap:wrap;gap:1.2rem;list-style:none;padding:0;margin:.5rem 0' }, steps.map(function (s) {
+      var current = s[3] && !done && d.status === 'running';
+      var skipped = s[0] === 'download' && done && !s[2];
+      return h('li', { id: 'bench-stage-' + s[0], 'aria-current': current ? 'step' : 'false', style: 'color:' + (s[2] ? '#6ee7b7' : current ? 'inherit' : 'var(--dim)') + (current ? ';font-weight:700' : '') }, s[1] + ' ' + (s[2] ? '✓' : current ? '●' : skipped ? 'skipped' : '○'));
+    }));
+  }
+  function modelState(d, x) {
+    var p = d.progress || {}, c = p.current;
+    if (c && c.model === x.model && c.runtime === x.runtime) return c.doing + '...';
+    var r = (d.results || []).filter(function (row) { return row.model === x.model && row.runtime === x.runtime; })[0];
+    if (!r || r.reason === 'Cancelled before it started.') return 'Waiting';
+    if (r.status === 'complete') return 'Completed ✓';
+    if (r.status === 'screened') return 'Short test done ✓';
+    return r.reason || r.status;
+  }
+  function benchLive(d, m) {
+    var p = d.progress || {}, plan = d.plan, pct = p.percent || 0;
+    var speed = (d.results || []).filter(function (r) { return r.tokensPerSecond != null; }).pop();
+    var mem = m.memory && m.memory.totalBytes && m.memory.availableBytes != null ? gb(m.memory.totalBytes - m.memory.availableBytes) + ' of ' + gb(m.memory.totalBytes) : unavailable;
+    return h('section', { class: 'card', id: 'bench-live' }, h('h2', null, 'Progress'),
+      h('div', { class: 'row' }, h('progress', { id: 'bench-bar', max: '100', value: String(pct), 'aria-label': 'Overall progress', style: 'flex:1;min-width:12rem' }), h('span', null, pct + '%')),
+      plan ? plan.models.map(function (x) { return h('div', { class: 'set-row' }, h('div', null, shortModel(x.model)), h('span', { class: 'muted' }, modelState(d, x))); }) : h('p', { class: 'muted' }, 'Looking for models...'),
+      h('div', { class: 'grid', style: 'margin-top:1rem' }, kv('Last measured speed', speed ? speed.tokensPerSecond + ' tok/s' : 'Not measured yet'), kv('Memory in use', mem), kv('Estimated time left', p.eta ? 'About ' + p.eta : 'Not known yet')),
+      h('div', { class: 'row', style: 'margin-top:0.7rem' }, h('button', { class: 'act quiet', id: 'bench-cancel', onclick: function () { benchPost('/api/benchmark/cancel'); } }, 'Cancel benchmark')),
+      d.log && d.log.length ? disclosure('bench-log', 'Details', h('pre', { style: 'white-space:pre-wrap;max-height:11rem;overflow:auto' }, d.log.slice(-8).join('\n'))) : null);
+  }
+  function benchPlanCard(d) {
+    var plan = d.plan, q = d.question, answer = function (value) { benchPost('/api/benchmark/answer', { id: q.id, value: value }); };
+    return h('section', { class: 'card', id: 'bench-plan' }, h('h2', null, 'Benchmark plan'),
+      plan.models.map(function (x) {
+        var fit = { fits: 'Compatible', tight: 'Marginal: it only just fits', too_large: 'Not supported: too large for the free memory' }[x.fit] || 'Fit unknown';
+        return h('div', { class: 'set-row' }, h('div', null, shortModel(x.model), h('div', { class: 'muted' }, [x.quantization, fit, x.estimatedBytes ? 'about ' + gb(x.estimatedBytes) + ' of memory (estimate)' : null, x.why || (x.installed ? 'Already on this computer' : null)].filter(Boolean).join(' · '))),
+          h('span', { class: 'muted' }, x.installed ? 'Already installed' : gb(x.sizeBytes) + ' download'));
+      }),
+      h('div', { class: 'grid', style: 'margin-top:1rem' }, kv('Total download', gb(plan.downloadBytes)), kv('Estimated duration', plan.minutes ? plan.minutes + ' min, plus downloads' : unavailable),
+        kv('Available storage', plan.freeBytes == null ? unavailable : gb(plan.freeBytes)), kv('Disk needed', gb(plan.neededBytes)), kv('Fully tested', 'The best ' + plan.fullyTested)),
+      h('p', { class: 'muted' }, 'Nothing has been downloaded yet.'),
+      h('div', { class: 'row' }, h('button', { class: 'act', id: 'bench-yes', onclick: function () { answer(true); } }, 'Start'),
+        h('button', { class: 'act quiet', id: 'bench-stop', onclick: function () { benchPost('/api/benchmark/cancel'); } }, 'Cancel'),
+        plan.installed ? h('button', { class: 'act quiet', id: 'bench-no', onclick: function () { answer(false); } }, 'Test installed models only') : null));
+  }
+  function benchStart(d, m) {
+    var running = d.status === 'running', select = !!(d.defaults && d.defaults.select);
+    var preset = [3, 5, 10], custom = benchCustom || [3, 5, 10, 20].indexOf(benchMax) < 0;
+    function size(n) { var picked = !custom && benchMax === n; return h('button', { class: 'act' + (picked ? '' : ' quiet'), id: 'bench-max-' + n, 'aria-pressed': String(picked), disabled: running, onclick: function () { benchMax = n; benchCustom = false; refresh(); } }, n === 3 ? '3 \u00b7 Recommended' : String(n)); }
+    var sizes = preset.map(size), more = [size(20)];
+    more.push(h('button', { class: 'act' + (custom ? '' : ' quiet'), id: 'bench-max-custom', 'aria-pressed': String(custom), disabled: running, onclick: function () { benchCustom = true; refresh(); } }, 'Custom'));
+    if (custom) {
+      var box = h('input', { type: 'number', id: 'bench-max-value', min: '1', max: '30', value: String(benchMax), 'aria-label': 'Number of models to test', disabled: running, style: 'width:5rem' });
+      box.addEventListener('input', function () { var n = Math.round(Number(box.value)); if (n >= 1 && n <= 30) benchMax = n; });
+      more.push(box);
+    }
+    var gpu = m.gpus && m.gpus[0];
+    var computer = [gpu ? gpu.name + (gpu.accelerated === false ? ' (detected, not used)' : '') : (m.accelerator === 'apple-silicon' ? 'Apple silicon' : m.cpu && m.cpu.model), gpu && gpu.memoryTotalMb != null ? mb(gpu.memoryTotalMb) + ' VRAM' : null, m.memory ? gb(m.memory.totalBytes) + ' RAM' : null].filter(Boolean).join(' \u00b7 ');
+    return h('section', { class: 'card', id: 'bench-start' },
+      h('h2', { class: 'cap' }, 'Your computer'), h('p', { id: 'bench-hardware' }, computer),
+      h('p', { style: 'margin-top:1rem' }, 'Models to compare'), h('div', { class: 'row' }, sizes),
+      benchMax > 10 || custom ? h('p', { class: 'muted' }, 'Testing ' + benchMax + ' models (set under Advanced options).') : null,
+      running ? null : h('div', { class: 'row', style: 'margin-top:0.7rem' },
+        h('button', { class: 'act', id: 'bench-run', onclick: function () { benchAgain = false; benchCard = null; benchPicks = {}; benchPub = { preview: null, exclude: [], busy: false, error: null }; benchPost('/api/benchmark', select ? { select: true } : { max: benchMax }); } }, 'Run benchmark')),
+      h('p', { class: 'muted' }, 'You approve the download sizes and see the estimated time before anything is tested.'),
+      running ? null : disclosure('bench-advanced', 'Advanced options', h('div', null, h('div', { class: 'row' }, h('span', null, 'Test more models'), more),
+        h('div', { class: 'row', style: 'margin-top:0.6rem' }, h('button', { class: 'act quiet', id: 'bench-select', onclick: function () { benchAgain = false; benchCard = null; benchPicks = {}; benchPost('/api/benchmark', { select: true }); } }, 'Choose models myself')))));
+  }
+  function statusText(r) { return r.status === 'complete' ? 'Tested in full' : r.status === 'screened' ? 'Short test only' : (r.reason || r.status); }
+  /** One row per configuration measured: the standard settings of each model, then every setting tried for it. */
+  function matrixTable(d) {
+    var rows = [], num = function (v, unit) { return v == null ? unavailable : v + (unit || ''); }, mem = function (a, b) { return a == null && b == null ? unavailable : gb((a || 0) + (b || 0)); };
+    d.results.forEach(function (r) {
+      if (r.status !== 'complete') return;
+      var best = Object.keys(BENCH_LABEL).filter(function (t) { var w = d.winners && d.winners[t]; return w && w.model === r.model && w.runtime === r.runtime; }).map(function (t) { return BENCH_LABEL[t]; });
+      var chosen = d.optimised ? Object.keys(d.optimised).filter(function (t) { return d.optimised[t] && d.optimised[t].model === r.model; }).map(function (t) { return d.optimised[t]; }) : [];
+      rows.push([shortModel(r.model), r.quantization || unavailable, 'Standard, context ' + num(r.contextTokens), benchScore(r, 'coding') + ' · ' + benchScore(r, 'reasoning') + ' · ' + benchScore(r, 'general'),
+        num(r.correctPerMinute), num(r.promptTokensPerSecond), num(r.tokensPerSecond), ms(r.firstResponseMs), mem(r.peakRamBytes, r.peakVramBytes), best.length ? 'Best for ' + best.join(', ') : '']);
+      (r.configurations || []).forEach(function (c) {
+        var kept = chosen.some(function (s) { return s.contextTokens === c.contextTokens && s.kvCache === c.kvCache && s.gpuLayers === c.gpuLayers && (s.batchSize || null) === (c.batchSize || null) && !!s.cpuMoe === !!c.cpuMoe; });
+        rows.push([shortModel(r.model), r.quantization || unavailable, settingsText(c), c.of ? c.correct + '/' + c.of + ' (short test)' : unavailable,
+          num(c.correctPerMinute), num(c.promptTokensPerSecond), num(c.tokensPerSecond), c.ttftMs == null ? unavailable : ms(c.ttftMs) + ' (long prompt)', mem(c.peakRamBytes, c.peakVramBytes), c.status !== 'measured' ? c.reason : kept ? 'Kept' : '']);
+      });
+    });
+    if (!rows.length) return null;
+    return h('div', { id: 'bench-matrix' }, h('h3', null, 'Comparison'), h('div', { style: 'overflow:auto' }, h('table', null,
+      h('thead', null, h('tr', null, ['Model', 'Quantisation', 'Settings', 'Correct (coding · reasoning · general)', 'Correct/min', 'Prompt tok/s', 'Speed tok/s', 'First response', 'Memory', 'Result'].map(function (t) { return h('th', null, t); }))),
+      h('tbody', null, rows.map(function (cells) { return h('tr', null, cells.map(function (v) { return h('td', null, v); })); })))),
+      h('p', { class: 'muted' }, 'Short-test rows answer fewer questions than standard rows, so compare them with each other.'));
+  }
+  function historyTable(d) {
+    if (!d.history || !d.history.length) return null;
+    var rows = [];
+    d.history.forEach(function (run) {
+      run.models.forEach(function (m) {
+        rows.push([new Date(run.testedAt).toLocaleString(), shortModel(m.model), m.coding ? m.coding.passed + '/' + m.coding.total : unavailable, m.correctPerMinute == null ? unavailable : String(m.correctPerMinute),
+          m.tokensPerSecond == null ? unavailable : m.tokensPerSecond + ' tok/s', run.comparable ? '' : 'Older test version, not comparable']);
+      });
+    });
+    return rows.length ? disclosure('bench-history', 'Previous runs', h('div', { style: 'overflow:auto' }, h('table', null,
+      h('thead', null, h('tr', null, ['When', 'Model', 'Coding', 'Correct/min', 'Speed', 'Note'].map(function (t) { return h('th', null, t); }))),
+      h('tbody', null, rows.map(function (cells) { return h('tr', null, cells.map(function (v) { return h('td', null, v); })); }))))) : null;
+  }
+  function benchResults(d) {
+    var results = d.results;
+    return h('section', { class: 'card', id: 'bench-results' }, h('h2', null, 'Benchmark results'), h('p', { class: 'muted' }, 'Measured on this computer.'),
+      h('div', { style: 'overflow:auto' }, h('table', null, h('thead', null, h('tr', null, ['Model', 'Coding', 'Reasoning', 'General', 'Correct/min', 'Speed'].map(function (t) { return h('th', null, t); }))),
+        h('tbody', null, results.map(function (r) {
+          return h('tr', null, h('td', null, shortModel(r.model), r.status === 'complete' ? null : h('div', { class: 'muted' }, statusText(r))), h('td', null, benchScore(r, 'coding')), h('td', null, benchScore(r, 'reasoning')), h('td', null, benchScore(r, 'general')),
+            h('td', null, r.status === 'complete' && r.correctPerMinute != null ? String(r.correctPerMinute) : unavailable),
+            h('td', null, r.tokensPerSecond == null ? unavailable : r.tokensPerSecond + ' tok/s'));
+        })))),
+      disclosure('bench-all', 'All measured settings', h('div', null,
+        disclosure('bench-tested', 'Tested configurations', h('div', { style: 'overflow:auto' }, h('table', null, h('thead', null, h('tr', null, ['Model', 'Quantisation', 'Tested context', 'Estimated memory', 'Measured RAM', 'Measured VRAM', 'Status'].map(function (t) { return h('th', null, t); }))),
+        h('tbody', null, results.map(function (r) {
+          return h('tr', null, h('td', null, shortModel(r.model)), h('td', null, r.quantization || unavailable), h('td', null, r.contextTokens == null ? unavailable : String(r.contextTokens)),
+            h('td', null, r.estimatedBytes == null ? unavailable : gb(r.estimatedBytes)), h('td', null, r.peakRamBytes == null ? unavailable : gb(r.peakRamBytes)), h('td', null, r.peakVramBytes == null ? unavailable : gb(r.peakVramBytes)), h('td', null, statusText(r)));
+        }))))),
+        results.filter(function (r) { return r.configurations && r.configurations.length; }).map(settingsTable),
+        matrixTable(d))),
+      historyTable(d) ? disclosure('bench-history', 'Previous results', historyTable(d)) : null,
+      h('p', { class: 'muted' }, 'Small samples of GSM8K, MMLU and IFEval, plus 3 coding checks. A gap of one or two answers is noise.'));
+  }
+  function benchWinners(d, m) {
+    var gpu = m.gpus && m.gpus[0], missed = false, untuned = false;
+    var rows = Object.keys(BENCH_LABEL).map(function (task) {
+      var w = d.winners[task];
+      if (!w) { missed = true; return h('div', { class: 'set-row', id: 'bench-win-' + task }, h('div', null, BENCH_LABEL[task]), h('span', { class: 'muted' }, 'No tested model was good enough')); }
+      var usable = w.runtime === (d.runtime === 'llama.cpp' ? 'llama.cpp' : 'Ollama');
+      var best = tuned(d, task, w);
+      if (!best && w.runtime === 'llama.cpp') untuned = true;
+      return h('div', { class: 'set-row', id: 'bench-win-' + task }, h('div', null, BENCH_LABEL[task] + ': ' + shortModel(w.model) + ' (' + w.correct + '/' + w.of + (w.close ? ', too close to call' : '') + ')', best),
+        h('div', { class: 'row' }, h('button', { class: 'act quiet', id: 'bench-copy-' + task, onclick: function (ev) { copyText(configText(d, task, w), ev.currentTarget, 'configuration'); } }, 'Copy configuration'),
+          usable ? h('button', { class: 'act', id: 'bench-use-' + task, onclick: function () { useModel(w.model, task); } }, 'Use this model') : h('span', { class: 'muted' }, 'Runs in ' + w.runtime)));
+    });
+    return h('section', { class: 'card', id: 'bench-winners' }, h('h2', null, 'Recommended setups'), rows,
+      missed ? h('p', { class: 'muted', id: 'bench-limits' }, (gpu || m.accelerator === 'apple-silicon' ? 'This computer\'s memory limits how large a model can be.' : 'Without a GPU only small models run in reasonable time, and small models fail many tasks.') + ' Use "Choose models myself" to test larger, slower ones.') : null,
+      h('div', { class: 'row' },
+        untuned ? h('button', { class: 'act quiet', id: 'bench-optimise', onclick: function () { benchCard = null; benchPost('/api/benchmark', { optimise: true }); } }, 'Optimise settings') : null,
+        null));
+  }
+  // One place to share: the result image, or publishing to the community.
+  function benchShare(d) {
+    return disclosure('bench-share-menu', 'Share', h('div', null,
+      d.card ? h('div', { class: 'row' }, h('button', { class: 'act quiet', id: 'bench-share', onclick: showCard }, 'Result image')) : null,
+      benchCard ? h('div', { id: 'bench-card' }, h('img', { src: benchCard, alt: 'Your benchmark result card', style: 'max-width:100%;margin-top:.7rem' }),
+        h('div', { class: 'row' }, h('button', { class: 'act', id: 'bench-save', onclick: function () { cardImage().catch(function (e) { alert(e.message); }); } }, 'Save result image (PNG)'))) : null,
+      benchPublish(d)));
+  }
+  /* The exact tested configuration of one winner, as text a person can keep or send. */
+  function configText(d, task, w) {
+    var r = d.results.filter(function (x) { return x.model === w.model; })[0] || {}, t = d.optimised && d.optimised[task] && d.optimised[task].model === w.model ? d.optimised[task] : null;
+    return [['Model', w.model], ['Quantisation', r.quantization], ['File hash', r.modelHash], ['Runtime', [r.runtime, r.runtimeVersion].filter(Boolean).join(' ')],
+      ['Context', t ? t.contextTokens : (r.suggestedContext || r.contextTokens)], ['KV cache', t && t.kvCache], ['GPU layers', t && t.gpuLayers], ['Batch size', t && t.batchSize], ['CPU MoE', t && t.cpuMoe ? 'on' : null]]
+      .filter(function (x) { return x[1] != null && x[1] !== ''; }).map(function (x) { return x[0] + ': ' + x[1]; }).join('\n');
+  }
+  /* Publishing: the preview is exactly what would be sent. Nothing leaves this computer before Approve. */
+  var benchPub = { preview: null, exclude: [], busy: false, error: null };
+  function benchPreview() {
+    benchPub.error = null;
+    api('/api/benchmark/publish/preview', { method: 'POST', body: { exclude: benchPub.exclude } }).then(function (p) { benchPub.preview = p; refresh(); }).catch(function (e) { benchPub.error = e.message; refresh(); });
+  }
+  function benchSend() {
+    benchPub.busy = true; benchPub.error = null; refresh();
+    api('/api/benchmark/publish', { method: 'POST', body: { approved: true, hash: benchPub.preview.hash, exclude: benchPub.exclude } })
+      .then(function () { benchPub.preview = null; }).catch(function (e) { benchPub.error = e.message; })
+      .then(function () { benchPub.busy = false; refresh(); });
+  }
+  function benchPublish(d) {
+    var p = benchPub.preview, mine = d.published || [];
+    var kids = [h('h2', null, 'Help others with the same hardware'), h('p', { class: 'muted' }, 'Share your benchmark and tested settings with the community. No account is needed, and nothing is sent until you approve it.')];
+    mine.forEach(function (x) {
+      kids.push(h('div', { class: 'set-row' }, h('div', null, h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer' }, x.url), h('div', { class: 'muted' }, 'Published ' + String(x.publishedAt).slice(0, 10))),
+        h('div', { class: 'row' }, h('button', { class: 'act quiet', onclick: function (ev) { copyText(x.url, ev.currentTarget, 'link'); } }, 'Copy link'),
+          h('button', { class: 'act quiet', id: 'bench-unpublish-' + x.id, onclick: function () { if (confirm('Delete this published result?')) api('/api/benchmark/publish/' + x.id, { method: 'DELETE' }).then(refresh).catch(function (e) { alert(e.message); }); } }, 'Delete'))));
+    });
+    if (benchPub.error) kids.push(h('div', { class: 'banner', role: 'alert' }, benchPub.error));
+    if (!p) kids.push(h('button', { class: 'act', id: 'bench-publish', onclick: benchPreview }, 'Publish results'));
+    else {
+      var names = (p.submission ? p.submission.models.map(function (m) { return m.model; }) : []).concat(benchPub.exclude);
+      kids.push(names.map(function (name, i) {
+        var box = h('input', { type: 'checkbox', id: 'bench-include-' + i }); box.checked = benchPub.exclude.indexOf(name) < 0;
+        box.addEventListener('change', function () { benchPub.exclude = box.checked ? benchPub.exclude.filter(function (n) { return n !== name; }) : benchPub.exclude.concat(name); benchPreview(); });
+        return h('label', { style: 'display:block' }, box, ' ' + shortModel(name));
+      }));
+      p.skipped.filter(function (x) { return benchPub.exclude.indexOf(x.model) < 0; }).forEach(function (x) { kids.push(h('p', { class: 'muted' }, shortModel(x.model) + ': ' + x.why)); });
+      if (p.submission) kids.push(h('p', null, 'This is everything that will be sent to ' + p.to + ' and shown publicly. Model names are published as shown.'),
+        h('pre', { id: 'bench-payload', style: 'white-space:pre-wrap;max-height:16rem;overflow:auto' }, JSON.stringify(p.submission, null, 2)));
+      else kids.push(h('p', { class: 'muted' }, p.reason));
+      kids.push(h('div', { class: 'row' }, p.submission ? h('button', { class: 'act', id: 'bench-approve-publish', disabled: benchPub.busy, onclick: benchSend }, 'Approve and publish') : null,
+        h('button', { class: 'act quiet', id: 'bench-publish-cancel', onclick: function () { benchPub = { preview: null, exclude: [], busy: false, error: null }; refresh(); } }, 'Cancel')));
+    }
+    return h('section', { class: 'card', id: 'bench-community' }, kids);
+  }
+  function renderBenchmark(d) {
+    var m = d.machine || {}, gpu = m.gpus && m.gpus[0], running = d.status === 'running';
+    if (!benchDefaulted && d.defaults) { benchDefaulted = true; if (d.defaults.max) benchMax = d.defaults.max; }
+    var nodes = [h('div', null, h('h2', { class: 'page-title' }, 'Find the best AI for your computer'), h('p', { class: 'sub' }, 'Compare models on your computer. Nothing is downloaded until you approve it, and nothing is uploaded unless you publish it.'))];
+    var approving = running && d.plan && d.question && d.question.text === 'Continue?';
+    var results = d.results || [], tested = !running && results.some(function (r) { return r.status === 'complete'; });
+    var strip = !tested && stageStrip(d); if (strip) nodes.push(strip);
+    if (!running && d.status === 'cancelled') nodes.push(h('div', { class: 'banner', id: 'bench-cancelled' }, 'Cancelled. Finished results are kept.'));
+    if (d.error) nodes.push(h('div', { class: 'banner', role: 'alert' }, d.error));
+    function again(label, value) { return h('div', { class: 'row' }, h('button', { class: 'act quiet', id: value ? 'bench-again' : 'bench-back', onclick: function () { benchAgain = value; refresh(); } }, label)); }
+    // Once tested, the results take the place of the set-up form.
+    if (tested && !benchAgain) nodes.push(benchWinners(d, m), benchResults(d), benchShare(d), again('Run another benchmark', true));
+    else {
+      if (approving) nodes.push(benchPlanCard(d));
+      else if (running) { if (d.question) nodes.push(benchQuestion(d.question)); nodes.push(benchLive(d, m)); }
+      else nodes.push(benchStart(d, m));
+      if (tested) nodes.push(again('Back to results', false));
+      else if (results.length) nodes.push(benchResults(d));
+      if (!tested && !running && d.published && d.published.length) nodes.push(benchShare(d));
+    }
     return nodes;
   }
 
-  function refresh() {
-    var p, here = view + '/' + sub;
-    if (here === 'overview/summary') p = Promise.all([api('/api/overview'), api('/api/capabilities').catch(function () { return null; }), api('/api/settings').catch(function () { return null; }), api('/api/search/status').catch(function () { return null; })]).then(function (r) { return homeCard({ overview: r[0], caps: r[1], settings: r[2], search: r[3] }); });
-    else if (here === 'ai-api/playground') p = Promise.all([api('/api/overview'), api('/api/capabilities'), api('/api/settings'), api('/api/hosted'), api('/api/search/status').catch(function () { return null; })]).then(function (r) { return renderPlayground({ overview: r[0], caps: r[1], settings: r[2], hosted: r[3], search: r[4] }); });
-    else if (here === 'ai-api/capabilities') p = Promise.all([api('/api/settings'), api('/api/overview'), api('/api/capabilities'), api('/api/hosted'), api('/api/search/status').catch(function () { return null; })]).then(function (r) { return renderSkills({ settings: r[0], overview: r[1], caps: r[2], hosted: r[3], search: r[4] }); });
-    else if (here === 'workloads/models') p = Promise.all([api('/api/overview'), api('/api/requests?limit=1')]).then(function (r) { return renderModels(r[0], r[1]); });
-    else if (here === 'settings/privacy') p = Promise.all([api('/api/overview'), api('/api/requests?limit=3'), api('/api/settings'), api('/api/clients')]).then(function (r) { return renderSettingsHome({ overview: r[0], requests: r[1], settings: r[2], clients: r[3].clients }); });
-    else if (here === 'workloads/requests') { var q = new URLSearchParams(); Object.keys(filters).forEach(function (k) { if (filters[k]) q.set(k, filters[k]); }); p = Promise.all([api('/api/requests?' + q), api('/api/overview')]).then(function (r) { return renderRequests(r[0], r[1]); }); }
-    else {
-      var need = SOURCES[here] || ['settings'];
-      var loadOverview = need.indexOf('overview') >= 0 ? api('/api/overview').then(function (d) { return placeNodes(renderOverview(d), 'compute/computer'); }) : Promise.resolve({});
-      var loadSettings = need.indexOf('settings') >= 0 ? Promise.all([api('/api/settings'), api('/api/clients'), api('/api/overview'), api('/api/capabilities'), byoCache ? Promise.resolve(byoCache) : api('/api/byo').then(function (b) { byoCache = b; return b; }).catch(function () { return null; }), api('/api/relay').catch(function () { return null; })]).then(function (r) { return placeNodes(renderSettings({ settings: r[0], clients: r[1].clients, overview: r[2], caps: r[3], byo: r[4], relay: r[5] }), 'settings/advanced'); }) : Promise.resolve({});
-      p = Promise.all([loadOverview, loadSettings]).then(function (g) { return ownedBy(here, g); });
-    }
-    return p.then(function (nodes) { if (fast && !nodes.some(function (n) { return n && (n.id === 'setup-card' || n.id === 'runtime-status' || n.id === 'dl-progress' || (n.querySelector && n.querySelector('#dl-progress'))); })) { clearInterval(fast); fast = null; }   // setup is over: stop the fast refresh
-      if (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && here !== 'workloads/requests') return;
-      if (guide && here === 'overview/summary' && document.getElementById('connect-guide')) return;   // an open guide repaints itself; a timer redraw would wipe a key that is shown once
-      main.replaceChildren.apply(main, nodes.filter(Boolean));
-      if (focusApps || guideJustOpened) { var tgt = document.getElementById(guideJustOpened ? 'connect-guide' : 'connect-apps'); focusApps = false; guideJustOpened = false; if (tgt && tgt.scrollIntoView) tgt.scrollIntoView(); } }).catch(function (e) { main.replaceChildren(fail(e)); });
+  // ---- sections: each loads its own data, so opening or refreshing one never redraws (or loses what is typed in) another ----
+  // The older renderers return cards for several places; HOME says where each one belongs.
+  function pieces() {
+    return Promise.all([api('/api/overview'), api('/api/settings'), api('/api/clients'), api('/api/capabilities'), on('hardwareInfo') || on('cloudBackup') ? api('/api/monitor').catch(function () { return null; }) : Promise.resolve(null),
+      api('/api/relay').catch(function () { return null; }), byoCache || !on('byoGpu') ? Promise.resolve(byoCache) : api('/api/byo').then(function (b) { byoCache = b; return b; }).catch(function () { return null; })]).then(function (r) {
+      var machine = placeNodes(renderOverview(r[0]), 'compute/computer');
+      var prefs = placeNodes(renderSettings({ settings: r[1], clients: r[2].clients, overview: r[0], caps: r[3], byo: r[6], relay: r[5] }), 'settings/advanced');
+      return { overview: r[0], settings: r[1], monitor: r[4], at: function (key) { return ownedBy(key, [machine, prefs]); } };
+    });
   }
+  function chatNodes() {
+    var head = function (o) {
+      var rt = o.runtime;
+      return h('div', { id: 'ai-status' }, h('h2', { class: 'page-title' }, 'AI API'),
+        h('p', { class: 'sub' }, (rt.apiReady ? 'Running locally' : 'Not running yet') + ' \u00b7 no API usage charges'));
+    };
+    if (!on('playground')) return api('/api/overview').then(function (o) {
+      // First setup (approval, download, failure) is shown even without Chat.
+      if (setupActive(o) || (!o.runtime.apiReady && ['failed', 'approval'].indexOf((o.runtime.setup || {}).phase) >= 0)) return [head(o), setupCard(o)];
+      return [head(o), h('p', { class: 'banner', id: 'feature-off' }, 'Chat is turned off in Badgr Local.')];
+    });
+    return Promise.all([api('/api/overview'), api('/api/capabilities'), api('/api/settings'), api('/api/hosted'), api('/api/search/status').catch(function () { return null; })]).then(function (r) {
+      return [head(r[0])].concat(renderPlayground({ overview: r[0], caps: r[1], settings: r[2], hosted: r[3], search: r[4] }));
+    });
+  }
+  var SECTIONS = {
+    'ai-api': [
+      { id: 'chat', load: chatNodes },
+      { id: 'connect', feature: 'aiApi', load: function () { return api('/api/overview').then(appCards); } },
+      { id: 'models', title: 'Models', feature: 'localInference', every: 4000, load: function () { return Promise.all([api('/api/overview'), api('/api/requests?limit=1')]).then(function (r) { return renderModels(r[0], r[1]); }); } },
+      { id: 'tools', title: 'Tools', feature: 'skills', load: function () { return Promise.all([api('/api/settings'), api('/api/overview'), api('/api/capabilities'), api('/api/hosted'), api('/api/search/status').catch(function () { return null; })]).then(function (r) { return renderSkills({ settings: r[0], overview: r[1], caps: r[2], hosted: r[3], search: r[4] }); }); } },
+      { id: 'api', title: 'API keys and usage', feature: ['aiApi', 'requestMonitoring'], parts: [
+        { id: 'keys', feature: 'aiApi', load: function () { return pieces().then(function (p) { return p.at('ai-api/connect'); }); } },
+        { id: 'usage', feature: 'requestMonitoring', every: 4000, typing: true, load: function () { var q = new URLSearchParams(); Object.keys(filters).forEach(function (k) { if (filters[k]) q.set(k, filters[k]); }); return Promise.all([api('/api/requests?' + q), api('/api/overview')]).then(function (r) { return renderRequests(r[0], r[1]); }); } }
+      ] }
+    ],
+    benchmark: [{ id: 'bench', every: 1500, load: function () { return api('/api/benchmark').then(renderBenchmark); } }],
+    compute: [
+      { id: 'computer', every: 4000, load: function () { return Promise.all([api('/api/overview'), api('/api/monitor').catch(function () { return null; })]).then(function (r) { return [h('h2', { class: 'page-title' }, 'Compute'), computerCard(r[1], r[0])]; }); } },
+      { id: 'devices', load: function () { return Promise.resolve([devicesCard()]); } },
+      { id: 'use', load: function () { return Promise.resolve([useCard()]); } },
+      { id: 'performance', title: 'Live model performance', every: 4000, load: function () { return api('/api/monitor').then(function (x) { return [monitorCard(x)]; }); } },
+      { id: 'hardware', title: 'Hardware compatibility', every: 4000, load: function () { return api('/api/overview').then(function (o) { return placeNodes(renderOverview(o), 'compute/computer')['compute/computer'] || []; }); } },
+      { id: 'backup', title: 'Cloud backup', feature: 'cloudBackup', load: function () { return pieces().then(function (p) { return p.at('compute/backup'); }); } },
+      { id: 'gpu', title: 'Your GPU', feature: ['byoGpu', 'supplierCompute'], load: function () { return pieces().then(function (p) { return p.at('compute/gpu'); }); } },
+      { id: 'earn', unless: ['supplierCompute'], load: function () { return Promise.resolve([earnCard()]); } }
+    ]
+  };
+  var SETTINGS = { id: 'settings', load: function () { return pieces().then(function (p) { return renderSettingsHome({ overview: p.overview, settings: p.settings }).concat(p.at('settings/advanced')); }); } };
+  var dialog = document.getElementById('settings-dialog'), shown = [], timers = [];
+  function enabled(sec) { return (!sec.feature || [].concat(sec.feature).some(on)) && !(sec.unless && sec.unless.some(on)); }
 
-  function show(v, which) {
-    view = v;
-    sub = which || NAV[v][0][0];
-    lastKey = null;
-    var tabOf = inSettings(v, sub) || v === 'settings' ? 'settings' : v === 'overview' ? 'overview' : v === 'compute' ? 'compute' : v === 'ai-api' && sub === 'capabilities' ? 'skills' : v === 'workloads' && sub === 'models' ? 'models' : 'chat';
-    document.querySelectorAll('nav button').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.view === tabOf)); });
-    var bar = document.getElementById('subnav');
-    var subs = tabOf === 'settings'
-      ? SETTINGS_SUBS.map(function (t) { return t; }).concat(on('cloudBackup') ? [['compute', 'backup', 'Cloud backup']] : [])
-      : tabOf === 'compute' ? NAV.compute.filter(function (t) { return t[0] === 'computer' || (t[0] === 'backup' && on('cloudBackup')) || (t[0] === 'gpu' && (on('byoGpu') || on('supplierCompute'))); }).map(function (t) { return ['compute', t[0], t[1]]; }) : [];
-    bar.replaceChildren.apply(bar, subs.length < 2 ? [] : subs.map(function (t) {
-      return h('button', { class: 'act quiet', role: 'tab', id: 'sub-' + t[1], 'aria-selected': String(t[0] === v && t[1] === sub), onclick: function () { show(t[0], t[1]); } }, t[2]);
-    }));
-    refresh();
-    clearInterval(timer);
-    var here = v + '/' + sub;
-    if (here === 'overview/summary' || here === 'workloads/models' || here === 'workloads/requests' || here === 'compute/computer' || here === 'settings/privacy') timer = setInterval(refresh, 4000);
+  function paint(sec, timed) {
+    var box = sec.box;
+    if (!box || !box.isConnected || (sec.details && !sec.details.open)) return;
+    // One load at a time: a slow reply is used, not thrown away by the next tick. An action asked for meanwhile runs after it.
+    if (sec.busy) { if (!timed) sec.again = true; return; }
+    sec.busy = true;
+    var turn = sec.turn = (sec.turn || 0) + 1;
+    sec.load().then(function (nodes) {
+      if (turn !== sec.turn || !box.isConnected) return;
+      var active = document.activeElement;
+      if (!sec.typing && active && /INPUT|SELECT|TEXTAREA/.test(active.tagName) && box.contains(active)) return;   // never redraw under someone's typing
+      if (sec.id === 'connect' && guide && !guideJustOpened && document.getElementById('connect-guide')) return;   // an open guide repaints itself; a redraw would wipe a key that is shown once
+      box.replaceChildren.apply(box, nodes.filter(Boolean));
+      if (fast && !document.querySelector('#setup-card, #runtime-status, #dl-progress')) { clearInterval(fast); fast = null; }
+      if (sec.id === 'connect' && guideJustOpened) { guideJustOpened = false; var g = document.getElementById('connect-guide'); if (g && g.scrollIntoView) g.scrollIntoView(); }
+    }).catch(function (e) {
+      if (turn !== sec.turn) return;
+      if (sec.id === 'connect') return box.replaceChildren();   // the chat above reports the same failure once
+      box.replaceChildren(fail(e), h('div', { class: 'row' }, h('button', { class: 'act load-retry', onclick: refresh }, 'Try again')));
+    }).then(function () {
+      if (turn !== sec.turn) return;   // the screen was left and drawn again: that load owns the slot now
+      sec.busy = false;
+      if (sec.again) { sec.again = false; paint(sec); }
+    });
   }
-  document.querySelectorAll('nav button').forEach(function (b) { b.addEventListener('click', function () { var t = TABS[b.dataset.view]; show(t[0], t[1]); }); });
-  api('/api/overview').then(function (o) { FEATURES = o.features || {}; }, function () {}).then(function () { applyTabs(); updateHeader(); setInterval(updateHeader, 5000); show('overview', 'summary'); });
+  function refresh() { shown.forEach(function (x) { paint(x); }); if (dialog.open) paint(SETTINGS); }
+
+  // A new box for a slot; anything still loading for the old one is ignored.
+  function slotBox(sec, className, details) {
+    sec.details = details; sec.busy = false; sec.again = false; sec.turn = (sec.turn || 0) + 1;
+    sec.box = h('div', { class: className, id: 'slot-' + sec.id }, h('p', { class: 'muted', role: 'status' }, 'Loading\u2026'));
+    return sec.box;
+  }
+  function build(name) {
+    screen = name;
+    lastKey = null; guide = null;
+    timers.forEach(clearInterval); timers = []; shown = [];
+    document.querySelectorAll('nav button').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.view === name)); });
+    main.replaceChildren.apply(main, SECTIONS[name].filter(enabled).map(function (sec) {
+      if (!sec.title) { shown.push(sec); var box = slotBox(sec, 'slot', null); box.id = 'sec-' + sec.id; return box; }
+      var parts = (sec.parts || [sec]).filter(enabled), details = h('details', { class: 'card section', id: 'sec-' + sec.id }, h('summary', null, sec.title));
+      parts.forEach(function (part) { shown.push(part); details.appendChild(slotBox(part, 'section-body', details)); });
+      details.addEventListener('toggle', function () { if (details.open) parts.forEach(function (x) { paint(x); }); });
+      return details;
+    }));
+    shown.forEach(function (sec) { paint(sec); if (sec.every) timers.push(setInterval(function () { paint(sec, true); }, sec.every)); });
+  }
+  function openSettings() {
+    if (!dialog.open) { SETTINGS.box = document.getElementById('settings-body'); SETTINGS.box.replaceChildren(h('p', { class: 'muted', role: 'status' }, 'Loading\u2026')); if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', ''); }
+    paint(SETTINGS);
+  }
+  /** show('ai-api', 'connect'), show('benchmark'), show('workloads', 'models'): go to a screen and open the section named. */
+  function show(v, which) {
+    var route = ROUTES[which ? v + '/' + which : v] || ['ai-api'], name = route[0], part = route[1];
+    function off(label) { main.prepend(h('p', { class: 'banner', id: 'feature-off' }, label + ' is turned off in Badgr Local.')); }
+    if (dialog.open) dialog.close();
+    if (SCREEN_FEATURE[name] && !on(SCREEN_FEATURE[name])) { build('ai-api'); return off(name === 'compute' ? 'Compute' : 'Benchmark'); }
+    if (part === 'settings') { if (screen !== name) build(name); return openSettings(); }
+    if (screen !== name) build(name);
+    var sec = SECTIONS[name].filter(function (x) { return x.id === part; })[0];
+    if (!sec) return window.scrollTo(0, 0);
+    if (!enabled(sec)) return off({ connect: 'Connect apps', models: 'Models', tools: 'Tools', api: 'API keys and usage', backup: 'Cloud backup', gpu: 'Your GPU' }[part] || part);
+    if (sec.title) { var box = document.getElementById('sec-' + part); if (box.open) (sec.parts || [sec]).filter(enabled).forEach(function (x) { paint(x); }); box.open = true; }
+    var el = document.getElementById('sec-' + part);
+    if (part !== 'chat' && el && el.scrollIntoView) el.scrollIntoView();
+  }
+  document.getElementById('home').addEventListener('click', function () { show('ai-api'); window.scrollTo(0, 0); });
+  document.querySelectorAll('nav button').forEach(function (b) { b.addEventListener('click', function () { show(b.dataset.view); window.scrollTo(0, 0); }); });
+  document.getElementById('open-settings').addEventListener('click', openSettings);
+  document.getElementById('settings-close').addEventListener('click', function () { dialog.close(); });
+  api('/api/overview').then(function (o) { FEATURES = o.features || {}; }, function () {}).then(function () { applyTabs(); updateHeader(); setInterval(updateHeader, 5000); var at = location.hash.slice(1).split('/'); show(at[0] || 'ai-api', at[1]); });
+  var status = document.getElementById('hdr-status'); if (status) { status.style.cursor = 'pointer'; status.addEventListener('click', function () { show('compute'); }); }
 })();
 </script>
 </body>

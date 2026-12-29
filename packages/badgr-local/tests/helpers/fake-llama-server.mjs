@@ -10,12 +10,13 @@ http.createServer((req, res) => {
   let body = ''; req.on('data', (c) => (body += c));
   req.on('end', () => {
     const b = body ? JSON.parse(body) : {};
+    if (req.url === '/slots' && alias.startsWith('clamped')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('[{"n_ctx":2048}]'); }   // the server runs less than it was started with
     if (req.url !== '/v1/chat/completions') { res.writeHead(404); return res.end('{}'); }
     const user = [...(b.messages ?? [])].reverse().find((m) => m.role === 'user')?.content ?? '';
     const answered = (b.messages ?? []).some((m) => m.role === 'tool');
     const msg = b.tools && !answered && /news/.test(user)
       ? { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: b.tools[0].function.name, arguments: JSON.stringify({ query: 'ai news' }) } }] }
-      : { role: 'assistant', content: `llama answer from ${alias}` };
+      : { role: 'assistant', content: alias === 'mute' ? '' : `llama answer from ${alias}` };   // "mute" loads but never answers
     if (b.stream) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const sse = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
@@ -28,7 +29,7 @@ http.createServer((req, res) => {
         sse({ id: 'cmpl-1', choices: [], usage: { prompt_tokens: 5, completion_tokens: 3 } });
         return res.end('data: [DONE]\n\n');
       }
-      const words = msg.content.split(' ');
+      const words = msg.content ? msg.content.split(' ') : [];
       let i = 0;
       const tick = setInterval(() => {
         if (i < words.length) { sse({ id: 'cmpl-1', choices: [{ index: 0, delta: { content: (i ? ' ' : '') + words[i] }, finish_reason: null }] }); i += 1; return; }

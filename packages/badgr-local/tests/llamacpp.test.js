@@ -303,6 +303,14 @@ describe('badgr launch with a Hugging Face model', () => {
     expect(hfLog.filter((l) => l.url.includes('/resolve/'))).toHaveLength(0);
     await expect(launchModel({ model: NAME, configDir: dir, port: await freePort(), llama: rt, registryFetch: fakeHub(), detect: async () => machine, confirm: async () => false })).rejects.toMatchObject({ code: 'download_declined' });
   });
+  it('without a quantisation, a smaller file of the same model is used when the usual one cannot fit', async () => {
+    const G = 1024 ** 3;
+    const little = { ...machine, accelerator: 'none', memory: { totalBytes: 8 * G, availableBytes: 2 * G } };
+    const hub = async () => Response.json({ siblings: [{ rfilename: 'tiny-Q4_K_M.gguf', size: 4 * G }, { rfilename: 'tiny-Q2_K.gguf', size: 100 * 1024 ** 2 }] });
+    const asked = [];
+    await expect(launchModel({ model: 'hf.co/acme/tiny-GGUF', configDir: dir, port: await freePort(), llama: rt, registryFetch: hub, detect: async () => little, confirm: async (q) => { asked.push(q); return false; } })).rejects.toMatchObject({ code: 'download_declined' });
+    expect(asked[0]).toMatch(/^hf\.co\/acme\/tiny-GGUF:Q2_K is not downloaded.*100 MB/);
+  });
   it('a model too large for this computer is refused with a clear message unless forced', async () => {
     const small = { ...machine, memory: { totalBytes: 100000, freeBytes: 1000, availableBytes: 1000 } };
     await expect(launchModel({ model: NAME, configDir: dir, port: await freePort(), llama: rt, registryFetch: fakeHub(), detect: async () => small, yes: true })).rejects.toMatchObject({ code: 'model_too_large' });

@@ -5,6 +5,7 @@
  * check is "not run" and never passes. Speed and memory come from the same runs and are null when not measured, never estimated.
  * A passing result is saved as profile.json (no hostname, key, prompt or reply text, or file path).
  */
+import { dedicatedGpus } from './machine.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -67,7 +68,7 @@ export async function ask({ ollama, model, prompt, maxTokens, timeoutMs, now = (
     await res.text?.().catch(() => '');
     throw new CheckError(res.status === 404 ? 'model_not_found' : 'runtime_error', res.status === 404 ? 'The running model was not found.' : `The runtime returned an error (HTTP ${res.status}).`);
   }
-  let text = ''; let buf = ''; let firstMs = null; let tokens = null;
+  let text = ''; let buf = ''; let firstMs = null; let tokens = null; let promptRate = null;
   const decoder = new TextDecoder();
   try {
     for await (const part of res.body) {
@@ -82,6 +83,7 @@ export async function ask({ ollama, model, prompt, maxTokens, timeoutMs, now = (
         const delta = j.choices?.[0]?.delta?.content;
         if (typeof delta === 'string' && delta) { if (firstMs === null) firstMs = now(); text += delta; }
         if (Number.isFinite(j.usage?.completion_tokens)) tokens = j.usage.completion_tokens;
+        if (j.timings?.prompt_per_second > 0) promptRate = j.timings.prompt_per_second;   // llama.cpp reports it; others may not
       }
     }
   } catch (e) {
@@ -89,12 +91,12 @@ export async function ask({ ollama, model, prompt, maxTokens, timeoutMs, now = (
     throw e?.name === 'TimeoutError' ? new CheckError('timeout', 'The model did not finish answering in time.') : new CheckError('unreachable', 'The connection to the model was lost.');
   }
   const end = now();
-  return { text, ttftMs: firstMs === null ? null : firstMs - started, totalMs: end - started, decodeMs: firstMs === null ? 0 : end - firstMs, outputTokens: tokens };
+  return { text, ttftMs: firstMs === null ? null : firstMs - started, totalMs: end - started, decodeMs: firstMs === null ? 0 : end - firstMs, outputTokens: tokens, promptTokensPerSecond: promptRate };
 }
 
 /** Memory in use on the whole computer after the runs: GPU memory when the GPU reports it, otherwise RAM. Null when unreadable. */
 export function memoryInUse(machine) {
-  const g = machine?.gpus?.[0];
+  const g = dedicatedGpus(machine)[0];
   if (g?.memoryUsedMb != null) return { bytes: Math.round(g.memoryUsedMb * MIB), source: 'gpu' };
   const { totalBytes, availableBytes } = machine?.memory ?? {};
   return totalBytes != null && availableBytes != null ? { bytes: totalBytes - availableBytes, source: 'ram' } : { bytes: null, source: null };
@@ -102,7 +104,7 @@ export function memoryInUse(machine) {
 
 /** The hardware facts kept in a profile: no hostname, no OS release, no paths. */
 export function hardwareOf(machine) {
-  const g = machine?.gpus?.[0];
+  const g = dedicatedGpus(machine)[0];   // only a card the runtime uses is what a result was measured on
   return { gpu: g?.name ?? null, gpuMemoryMb: g?.memoryTotalMb ?? null, ramBytes: machine?.memory?.totalBytes ?? null, platform: machine?.platform ?? null, arch: machine?.arch ?? null, cpu: machine?.cpu?.model ?? null, accelerator: machine?.accelerator ?? null };
 }
 

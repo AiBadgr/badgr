@@ -93,3 +93,17 @@ def test_model_load_failure_never_becomes_an_echoed_result(monkeypatch):
     with pytest.raises(SystemExit):
         agent.main()
     serve.assert_not_called()
+
+
+@pytest.mark.parametrize("memory,token,expected", [
+    (0, None, "microsoft/Phi-3.5-mini-instruct"), (8, None, "microsoft/Phi-3.5-mini-instruct"),
+    (12, None, "mistralai/Mistral-7B-Instruct-v0.3"), (24, None, "mistralai/Mistral-7B-Instruct-v0.3"),
+    (24, "hf_token", "meta-llama/Llama-3.1-8B-Instruct"),
+])
+def test_the_default_model_is_one_the_machine_can_download(monkeypatch, memory, token, expected):
+    monkeypatch.setattr(agent, "get_gpu_memory_gb", lambda: memory)
+    for name in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    if token:
+        monkeypatch.setenv("HF_TOKEN", token)
+    assert agent.auto_select_model_by_gpu() == expected

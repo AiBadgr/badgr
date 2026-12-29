@@ -1,6 +1,6 @@
 /**
- * The local UI follows the Badgr dashboard's five destinations (frontend/lib/dashboardNav.ts). The cards keep their own
- * renderers; these tests check that every card has a home and that nothing was dropped when the tabs were reorganised.
+ * Badgr Local is three screens (AI API, Benchmark, Compute) with Settings in a dialog; docs/badgr-local.md, "Screens".
+ * These tests keep it that way: no new page or secondary navigation, every card has a home, every old address still works.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
@@ -20,24 +20,24 @@ afterEach(async () => { await app.close(); });
 const page = async () => (await fetch(base + '/')).text();
 
 describe('dashboard navigation', () => {
-  it('shows Overview first, then Models, Tools, Playground and Settings, and builds Compute hidden for a later release', async () => {
+  it('has exactly three screens, a settings button and no secondary navigation', async () => {
     const html = await page();
-    const tabs = [...html.matchAll(/<button role="tab" id="tab-([a-z-]+)"[^>]*data-view="[a-z-]+"[^>]*>([^<]+)<\/button>/g)].map((m) => m[2]);
-    expect(tabs).toEqual(['Overview', 'Models', 'Tools', 'Playground', 'Settings', 'Compute']);
-    expect(html).toMatch(/id="tab-compute"[^>]*hidden/);
-    for (const t of ['Overview', 'Models', 'Tools', 'Playground', 'Settings']) expect(html).not.toMatch(new RegExp(`id="tab-[a-z-]+"[^>]*hidden[^>]*>${t}<`));
-    expect(html).toContain('id="hdr-status"');                               // compact header: runtime, active model, API status
-    expect(html).toContain("show('overview', 'summary'); });\n})();");       // the Overview is the landing page
-    for (const s of ['API and keys', 'Request history', 'Advanced settings']) expect(html).toContain(`'${s}'`);
-    expect(html).toContain("skills: ['ai-api', 'capabilities']");            // Tools is its own tab, not a Settings section
+    const tabs = [...html.matchAll(/<button role="tab" id="tab-([a-z-]+)"[^>]*data-view="[a-z-]+"[^>]*>([^<]+)</g)].map((m) => m[2]);
+    expect(tabs).toEqual(['AI API', 'Benchmark', 'Compute']);
+    expect(html).toContain("var SCREENS = ['ai-api', 'benchmark', 'compute'];");
+    expect(html).toContain('id="open-settings" aria-label="Settings"');
+    expect(html).toContain('<dialog id="settings-dialog"');
+    for (const gone of ['id="subnav"', 'function homeCard', 'function destinations', "id: 'overview-foot'"]) expect(html).not.toContain(gone);
+    expect(html).toContain("show(at[0] || 'ai-api', at[1]);");                  // AI API opens by default
   });
 
-  it('keeps each page reachable through its tab, and routes cards by heading', async () => {
+  it('keeps every old address, and supporting functions are sections of a screen', async () => {
     const html = await page();
-    expect(html).toContain("overview: ['overview', 'summary']");
-    expect(html).toContain("chat: ['ai-api', 'playground']");
-    expect(html).toContain("models: ['workloads', 'models']");
-    const home = html.slice(html.indexOf('var HOME'), html.indexOf('var SOURCES'));
+    const routes = html.slice(html.indexOf('var ROUTES'), html.indexOf("// The server's defaults"));
+    for (const key of ['overview', 'ai-api/playground', 'ai-api/connect', 'ai-api/capabilities', 'workloads/models', 'workloads/requests', 'benchmark', 'compute/computer', 'compute/backup', 'compute/gpu', 'settings/privacy', 'settings/advanced']) expect(routes).toMatch(new RegExp(`'?${key.replace('/', '\\/')}'?: \\[`));
+    const sections = html.slice(html.indexOf('var SECTIONS'), html.indexOf('var SETTINGS'));
+    for (const id of ['chat', 'connect', 'api', 'models', 'tools', 'usage', 'keys', 'bench', 'computer', 'performance', 'hardware', 'devices', 'use', 'backup', 'gpu', 'earn']) expect(sections).toContain(`id: '${id}'`);
+    const home = html.slice(html.indexOf('var HOME'), html.indexOf('function placeNodes'));
     expect(home).toMatch(/'Models': 'workloads\/models'/);
     expect(home).toMatch(/'Backup inference': 'compute\/backup'/);
     expect(home).toMatch(/'Badgr Local API keys': 'ai-api\/connect'/);
@@ -45,7 +45,7 @@ describe('dashboard navigation', () => {
 
   it('gives every card of the old Overview and Settings pages a home, so none is lost', async () => {
     const html = await page();
-    const home = html.slice(html.indexOf('var HOME'), html.indexOf('var SOURCES'));
+    const home = html.slice(html.indexOf('var HOME'), html.indexOf('function placeNodes'));
     const overview = html.slice(html.indexOf('function renderOverview'), html.indexOf('function renderRequests'));
     const settings = html.slice(html.indexOf('function renderSettings'), html.indexOf('var SKILL_NAMES'));
     const titles = new Set();
@@ -54,16 +54,17 @@ describe('dashboard navigation', () => {
     for (const t of titles) expect(home, `no home for "${t}"`).toContain(`'${t}':`);
   });
 
-  it('builds the Models, Tools and Settings pages from the design, with options under Advanced settings', async () => {
+  it('builds the Models and Tools sections and the Settings dialog, with technical options closed by default', async () => {
     const html = await page();
     const models = html.slice(html.indexOf('function renderModels'), html.indexOf('function renderSettingsHome'));
-    for (const t of ['Browse models', "'RAM'", "'GPU'", "'Storage'", 'Current model', 'Downloaded models', 'Recommended for your computer', "'Start'", "'Stop'", "'Manage'", "'Download'"]) expect(models).toContain(t);
+    for (const t of ['Browse models', 'Current model', 'Downloaded models', 'Recommended for your computer', "'Start'", "'Stop'", "'Manage'", "'Download'"]) expect(models).toContain(t);
     const skills = html.slice(html.indexOf('function renderSkills'), html.indexOf('var skillsAdvancedOpen'));
     for (const t of ['Automatic tool selection', 'Let Badgr decide which tools to use.', 'Badgr uses available tools automatically when needed.', 'Web search', 'Read web pages', 'Files and notes', 'Calculator', 'Code', 'Images', 'Speech', 'Needs setup', 'Individual tools and permissions', 'Installed extensions', 'No extensions installed.', 'Hosted tools and community extensions', 'Hosted tools', 'Community extensions', 'Advanced settings']) expect(skills).toContain(t);
     // the address and text boxes sit inside the closed Advanced settings disclosure, never in the default page
     expect(skills.slice(0, skills.indexOf('var adv = [builtinCard'))).not.toContain('SearXNG address');
     const settings = html.slice(html.indexOf('function renderSettingsHome'), html.indexOf('// Navigation follows'));
-    for (const t of ['API & connections', 'API status', 'API address', 'API keys', 'Request history', 'View history', 'Runtime & permissions', 'Hardware detection', 'Model selection', 'Tool permissions', 'Hosted fallback', 'Paid cloud compute', 'Advanced settings']) expect(settings).toContain(t);
+    for (const t of ['Runtime & permissions', 'Tool permissions', 'Hosted fallback', 'Paid cloud compute']) expect(settings).toContain(t);
+    for (const t of ['API & connections', 'Request history']) expect(settings).not.toContain(t);   // those are in AI API
   });
 
   it('does not overclaim: tools follow the model policy, search status needs a real reading, and a failed setup still allows manual choice', async () => {
@@ -72,27 +73,28 @@ describe('dashboard navigation', () => {
     expect(html).toContain("ts.level === 'not_recommended'");
     expect(html).toContain("if (!d.search) return pill('Unavailable', 'neutral');");   // an unreadable health check is never shown as Ready
     const models = html.slice(html.indexOf('function renderModels'), html.indexOf('function renderSettingsHome'));
-    expect(models).toContain("if (setupActive(d)) return [setupCard(d)];");    // only a running setup replaces the page, a failed one does not
+    expect(models).toContain("if (setupActive(d)) return [h('p'");              // only a running setup replaces the section, a failed one does not
     expect(models).toContain("id: 'setup-failed'");
     expect(models).toContain("'Speed: ' + unavailable");
   });
 
-  it('keeps every sub-section reachable and the status pages the only ones on a timer', async () => {
+  it('offers connecting an app once, on AI API, with the real address and a one-time key', async () => {
     const html = await page();
-    for (const key of ['overview/summary', 'workloads/models', 'workloads/requests', 'ai-api/playground', 'ai-api/capabilities']) expect(html).toContain(key);
+    const connect = html.slice(html.indexOf('var guide = null'), html.indexOf('// ---- Benchmark'));
+    for (const t of ['Connect your applications', 'OpenCode', 'Cline', 'OpenClaw', 'Open WebUI', 'Your own app', 'Other compatible apps']) expect(connect).toContain(t);
+    expect(connect).toContain('g.baseUrl');                                    // the address the gateway is really on, never a fixed example
+    expect(connect).not.toContain('11435');
+    expect(connect).toContain('shown once and cannot be shown again');
+    expect(connect).toContain('container or on another computer');
+    expect(connect).toContain('has not tested');                               // a guide, not a verified integration
+    expect(connect).not.toMatch(/'(Install|Open app|Launch)'/);                // Badgr Local does not install or start these apps
+    expect(html.match(/id: 'connect-apps'/g)).toHaveLength(1);                // one set of app buttons
+    for (const gone of ["id: 'connect-api'", "id: 'connect-app'", "'Local API'", 'Performance: hardware right now', "id: 'play-foot'"]) expect(html).not.toContain(gone);
   });
 
-  it('makes connecting an app the main action on the Overview, with the real address and a one-time key', async () => {
+  it('keeps the three screens when the first load fails, and offers a retry', async () => {
     const html = await page();
-    const home = html.slice(html.indexOf('var guide = null'), html.indexOf('function refresh()'));
-    for (const t of ['Local AI', "'Connect an app'", "'Try Playground'", 'Open WebUI', 'OpenClaw', 'Your own app', 'More apps', 'Other compatible apps']) expect(home).toContain(t);
-    expect(home).toContain('g.baseUrl');                                       // the address the gateway is really on, never a fixed example
-    expect(home).not.toContain('11435');
-    expect(home).toContain('shown once and cannot be shown again');
-    expect(home).toContain('container or on another computer');
-    expect(home).toContain('has not tested');                                  // a guide, not a verified integration
-    expect(home).not.toMatch(/'(Install|Open app|Launch)'/);                   // Badgr Local does not install or start these apps
-    expect(html).toContain("'Test your local model and tools before connecting an app.'");
-    expect(html).toContain("'Connect an app');");                              // Playground button
+    expect(html).toContain('var FEATURES = { localInference: true');
+    expect(html).toContain("class: 'act load-retry'");
   });
 });

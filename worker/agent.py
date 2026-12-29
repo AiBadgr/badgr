@@ -115,24 +115,19 @@ def get_gpu_memory_gb() -> float:
 def auto_select_model_by_gpu() -> str:
     """
     Auto-select model based on GPU memory.
-    Returns Hugging Face model name.
-    
-    - 16GB+ GPU → Llama 3.1 8B (Premium tier, $0.60/$1.20)
-    - 10-16GB GPU → Mistral 7B (Standard tier, $0.30/$0.60)
-    - 6-10GB GPU → Ministral 3B (Budget tier, $0.10/$0.15) NEW!
-    - <6GB GPU → Phi-3.5 Mini (Basic tier, $0.15/$0.20)
-    - No GPU → Phi-3.5 Mini (Basic tier, CPU mode)
+    Returns a Hugging Face model name that downloads without an account.
+
+    - 16GB+ GPU with HF_TOKEN set → Llama 3.1 8B (premium tier; the model is gated)
+    - 10GB+ GPU → Mistral 7B (standard tier)
+    - smaller GPU or no GPU → Phi-3.5 Mini (basic tier)
     """
     gpu_memory = get_gpu_memory_gb()
-    
-    if gpu_memory >= 16:
-        return "meta-llama/Llama-3.1-8B-Instruct"  # Premium tier
-    elif gpu_memory >= 10:
-        return "mistralai/Mistral-7B-Instruct-v0.3"  # Standard tier
-    elif gpu_memory >= 6:
-        return "mistralai/Ministral-3B-Instruct"  # Budget tier (NEW - Dec 2025)
-    else:
-        return "microsoft/Phi-3.5-mini-instruct"  # Basic tier
+
+    if gpu_memory >= 16 and (os.getenv("HF_TOKEN") or os.getenv("HUGGING_FACE_HUB_TOKEN")):
+        return "meta-llama/Llama-3.1-8B-Instruct"
+    if gpu_memory >= 10:
+        return "mistralai/Mistral-7B-Instruct-v0.3"
+    return "microsoft/Phi-3.5-mini-instruct"
 
 
 def log(message: str):
@@ -171,7 +166,7 @@ def load_model():
             try:
                 from transformers import BitsAndBytesConfig
                 log("Loading tokenizer...")
-                _tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+                _tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME, trust_remote_code=False)
                 log("Loading model with 4-bit quantization...")
                 quantization_config = BitsAndBytesConfig(
                     load_in_4bit=True,
@@ -183,30 +178,30 @@ def load_model():
                     MODEL_NAME,
                     quantization_config=quantization_config,
                     device_map="auto",
-                    trust_remote_code=True,
+                    trust_remote_code=False,
                 )
             except ImportError:
                 # bitsandbytes not available, load normally
                 log("bitsandbytes not available, loading without quantization")
                 log("Loading tokenizer...")
-                _tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+                _tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME, trust_remote_code=False)
                 log("Loading model (this may take several minutes)...")
                 _model = AutoModelForCausalLM.from_pretrained(
                     MODEL_NAME,
                     device_map="auto",
-                    trust_remote_code=True,
+                    trust_remote_code=False,
                 )
         else:
             # CPU-only mode
             device = "cpu"
             log("Using CPU (no GPU available)")
             log("Loading tokenizer...")
-            _tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+            _tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME, trust_remote_code=False)
             log("Loading model to CPU (this may take several minutes)...")
             _model = AutoModelForCausalLM.from_pretrained(
                 MODEL_NAME,
                 device_map="cpu",
-                trust_remote_code=True,
+                trust_remote_code=False,
             )
             # Move model to CPU explicitly
             _model = _model.to("cpu")

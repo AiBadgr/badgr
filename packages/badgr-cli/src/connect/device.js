@@ -85,3 +85,11 @@ export function ensureIdentity(ctx, nodes = [], links = {}) {
   }
   return { identity, changed: true };
 }
+
+/** Drops the supplier link and keeps the device identity, which private compute also uses. */
+export function forgetSupplier(ctx) {
+  const identity = readIdentity(ctx);
+  if (!identity?.worker_id?.startsWith('connect_')) return;
+  const { worker_id: _removed, ...rest } = identity;
+  ctx.fs.writeFileSync(identityPath(ctx), JSON.stringify(rest, null, 2) + '\n', { mode: 0o600 });
+}

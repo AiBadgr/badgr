@@ -249,6 +249,23 @@ function warnIfTaskMayHaveSwallowedAFlag(task, chalk) {
  * explicit form, any other command) on a disposable cloud CPU VM, reusing
  * `badgr run`'s upload/fallback/receipts plumbing under the hood.
  */
+/**
+ * `badgr launch` has no way to run on a connected node: every form uses this computer or a cloud VM. So a `--target` is
+ * refused before anything starts, rather than dropped or read as task text, which would run private work on paid cloud.
+ * The one exception is an app launch (`badgr launch ollama --target local|cloud`), where the person names where it runs.
+ */
+export function refuseLaunchTarget(args, chalk, { isApp = false } = {}) {
+  const sep = args.indexOf('--');
+  const own = sep === -1 ? args : args.slice(0, sep);   // after `--` the words belong to the person's own command
+  const values = own.flatMap((a, i) => (a === '--target' ? [own[i + 1]] : a.startsWith('--target=') ? [a.slice(9)] : []));
+  if (!values.length || (isApp && values.every((v) => v === 'local' || v === 'cloud'))) return false;
+  console.error(chalk.red('\n  ✗ badgr launch cannot use --target, so it would not run on your connected machine. Nothing was launched.\n'));
+  console.error(chalk.dim('  Run a job on your machine:   badgr run . --cmd "python train.py" --target <node> --max-cost 5'));
+  console.error(chalk.dim('  Serve a model on it:         badgr serve <model> --target <node> --max-cost 5\n'));
+  process.exitCode = 1;
+  return true;
+}
+
 export async function launchCommand(config, args, chalk) {
   const firstArg = args[0] ?? null;
 

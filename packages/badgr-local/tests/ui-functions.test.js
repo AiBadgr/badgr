@@ -13,4 +13,12 @@ describe('page script', () => {
     expect(dupes).toEqual([]);
     expect(names.length).toBeGreaterThan(50);
   });
+
+  // The same applies to variables: a second TASK_LABEL for the Benchmark tab once left the Chat button on the setup card blank.
+  it('declares each top-level variable once', () => {
+    const html = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/ui.html'), 'utf8');
+    const names = [...html.matchAll(/^  var (\w+)/gm)].map((m) => m[1]);
+    expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([]);
+    expect(names).toContain('TASK_LABEL');
+  });
 });

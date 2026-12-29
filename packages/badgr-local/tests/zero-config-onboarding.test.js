@@ -67,9 +67,15 @@ function fakeHub(models, listed = {}) {
 }
 
 /** The start of a computer that has never run Badgr: no runtime, no model. `autoStart` is the one-command launch. */
-async function boot({ models = [TINY, BIG], listed, installed = false, autoStart = true, candidates = CANDIDATES, settingsPatch = null } = {}) {
+async function boot({ models = [TINY, BIG], listed, installed = false, autoStart = true, candidates = CANDIDATES, settingsPatch = null, uncensored = false, search = null } = {}) {
   binaryPresent = installed;
-  const hub = fakeHub(models, listed);
+  const files = fakeHub(models, listed);
+  // FAKE Hugging Face search, used only by uncensored mode. `search` of 'down' fails it; the model files stay reachable.
+  const hub = async (url, init) => {
+    if (!String(url).includes('/api/models?')) return files(url, init);
+    if (search === 'down') throw new Error('offline');
+    return Response.json(search ?? []);
+  };
   const spawnImpl = (bin, args, opts) => {
     spawns.push(args);
     if (failWhen && failWhen(args)) return spawn(process.execPath, ['-e', 'process.stderr.write("out of memory"); process.exit(9)'], opts);
@@ -77,8 +83,16 @@ async function boot({ models = [TINY, BIG], listed, installed = false, autoStart
   };
   rt = new LlamaCppRuntime({ dir, binary: () => (binaryPresent ? FAKE_BIN : null), fetchImpl: hub, spawnImpl, startTimeoutMs: 8000 });
   if (settingsPatch) fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(settingsPatch));
-  app = createLocalServer({ configDir: dir, ollama: rt, detect: async () => machine, registryFetch: hub, recommendCandidates: candidates, installRuntime: async () => { binaryPresent = true; }, autoStart, hostedFetch: async () => { throw new Error('offline'); } });
+  app = createLocalServer({ configDir: dir, ollama: rt, detect: async () => machine, registryFetch: hub, recommendCandidates: candidates, uncensored, installRuntime: async () => { binaryPresent = true; }, autoStart, hostedFetch: async () => { throw new Error('offline'); } });
   base = `http://127.0.0.1:${(await app.listen(0)).port}`;
+  if (autoStart) await pressDownload();
+}
+/** A first launch only proposes; this is the person pressing "Download and start". Anything already on disk starts by itself. */
+async function pressDownload() {
+  const o = await until((x) => settled(x) || x.runtime.setup.phase === 'approval');
+  if (o.runtime.setup.phase !== 'approval') return;
+  expect(hubCalls.filter((u) => u.includes('/resolve/'))).toHaveLength(0);
+  await mgmt('/api/setup/auto', { method: 'POST' });
 }
 const stopApp = async () => { await rt?.stop(); await app?.close(); app = null; };
 const key = async () => (await (await mgmt('/api/clients', { method: 'POST', body: { label: 'App' } })).json()).key;
@@ -113,8 +127,8 @@ describe('1. clean machine, no runtime, no model, no Ollama: opening Badgr sets 
     expect(hubCalls.every((u) => /^https:\/\/huggingface\.co\//.test(u))).toBe(true);   // the only host it contacted
   });
   it('starts llama-server with a context sized to the computer and a single slot', async () => {
-    // 8 GB with 1.9 GB free: after the OS reserve about 0.4 GB is usable, so neither 16384 nor 8192 fits comfortably but 4096 does.
-    machine = mk({ memory: { totalBytes: 8 * GiB, freeBytes: 1.9 * GiB, availableBytes: 1.9 * GiB } });
+    // 8 GB with 1.4 GB free: after the OS reserve about 0.4 GB is usable, so neither 16384 nor 8192 fits comfortably but 4096 does.
+    machine = mk({ memory: { totalBytes: 8 * GiB, freeBytes: 1.4 * GiB, availableBytes: 1.4 * GiB } });
     await boot({ models: [TINY], candidates: [CANDIDATES[1]] });
     await until(settled);
     const args = spawns[0];
@@ -260,6 +274,7 @@ describe('7. an interrupted download', () => {
     rt = new LlamaCppRuntime({ dir, binary: () => FAKE_BIN, spawnImpl: spawnFake, fetchImpl: flaky, startTimeoutMs: 8000 });
     app = createLocalServer({ configDir: dir, ollama: rt, detect: async () => machine, registryFetch: flaky, recommendCandidates: [CANDIDATES[1]], autoStart: true });
     base = `http://127.0.0.1:${(await app.listen(0)).port}`;
+    await pressDownload();
     const fin = await until(settled, 20000);
     expect(fin.runtime.setup.phase).toBe('failed');
     expect(fin.runtime.setup.error).toMatch(/interrupted|connection/i);
@@ -418,6 +433,7 @@ describe('R5/R11 ready means verified, and setup stays on screen until then', ()
     rt.request = async (...a) => { if (a[0] === '/v1/chat/completions') await gate; return realRequest(...a); };   // the verification request is held
     app = createLocalServer({ configDir: dir, ollama: rt, detect: async () => machine, registryFetch: hub, recommendCandidates: [CANDIDATES[1]], autoStart: true, installRuntime: async () => {} });
     base = `http://127.0.0.1:${(await app.listen(0)).port}`;
+    await pressDownload();
     const mid = await until((o) => o.runtime.setup.phase === 'verifying');
     expect((await rt.loadedModels()).length).toBe(1);                                  // llama-server is up and healthy
     expect(mid.runtime).toMatchObject({ stage: 'loading', apiReady: false });          // but not proven
@@ -431,6 +447,7 @@ describe('R5/R11 ready means verified, and setup stays on screen until then', ()
     rt.request = async () => ({ choices: [] });
     app = createLocalServer({ configDir: dir, ollama: rt, detect: async () => machine, registryFetch: hub, recommendCandidates: [CANDIDATES[1]], autoStart: true });
     base = `http://127.0.0.1:${(await app.listen(0)).port}`;
+    await pressDownload();
     const fin = await until(settled);
     expect(fin.runtime.setup.phase).toBe('failed');
     expect(fin.runtime.apiReady).toBe(false);
@@ -440,7 +457,7 @@ describe('R5/R11 ready means verified, and setup stays on screen until then', ()
   it('the dashboard keeps the setup card for the whole job, including when the model file is already on disk', () => {
     const ui = fs.readFileSync(new URL('../src/ui.html', import.meta.url), 'utf8');
     expect(ui).toContain("if (setupActive(r.overview) || (!r.overview.runtime.apiReady");     // Playground
-    expect(ui).toContain("if (setupActive(o) || (!o.runtime.apiReady");                         // Home
+    expect(ui).toContain("if (setupActive(o) || (!o.runtime.apiReady");                         // AI API without Chat
     expect(ui).not.toMatch(/installed\.length === 0 && \(setupActive/);
   });
 });
@@ -491,5 +508,39 @@ describe('the dashboard first-launch screen', () => {
     const card = ui.slice(ui.indexOf('function setupCard'), ui.indexOf('function onboardingCard'));
     for (const text of ['Getting your local AI ready', 'Hardware detected', 'Runtime configured', 'Compatible model selected', 'Downloading your AI model', 'Badgr will start automatically when the download finishes', 'Try again', 'Choose a model yourself']) expect(card).toContain(text);
     expect(card).not.toMatch(/llama|gguf|quantis|context|ollama|token/i);
+  });
+});
+
+describe('badgr local --uncensored: the same onboarding, with uncensored candidates', () => {
+  const FREE = { repo: 'acme/free-uncensored-GGUF', file: 'free-Q4_K_M.gguf', buf: Buffer.alloc(500000, 3), params: 1 };
+  const SEARCH = [{ id: FREE.repo, downloads: 5, gguf: { total: 1e9 } }, { id: TINY.repo, downloads: 99, gguf: { total: 5e8 } }, { id: 'acme/huge-abliterated-GGUF', downloads: 50, gguf: { total: 400e9 } }];
+  const uncensoredBoot = (over = {}) => boot({ models: [TINY, BIG, FREE], candidates: undefined, uncensored: true, search: SEARCH, ...over });
+
+  it('asks before downloading, then starts the uncensored pick and remembers it apart from the standard model', async () => {
+    await uncensoredBoot();
+    const o = await until(settled);
+    expect(o.runtime.setup).toMatchObject({ phase: 'ready', model: nameOf(FREE) });
+    expect(app.settings.get()).toMatchObject({ lastUncensoredModel: nameOf(FREE), lastWorkingModel: '' });
+    const recs = await (await mgmt('/api/model-recommendations')).json();
+    expect(recs.models.map((m) => m.name)).toEqual([nameOf(FREE)]);
+  });
+
+  it('never restores a standard model already on the computer', async () => {
+    await boot({ models: [TINY], candidates: [CANDIDATES[1]] });
+    await until(settled);
+    await app.close();
+    await uncensoredBoot({ autoStart: false });
+    await app.autoSetup({ download: false, propose: true });
+    expect((await overview()).runtime.setup).toMatchObject({ phase: 'approval', model: nameOf(FREE) });
+    expect(app.settings.get().lastWorkingModel).toBe(nameOf(TINY));
+  });
+
+  it('reports a failed search and substitutes nothing', async () => {
+    await uncensoredBoot({ search: 'down', autoStart: false });
+    await app.autoSetup({ download: true });
+    const { setup } = (await overview()).runtime;
+    expect(setup.phase).toBe('failed');
+    expect(setup.error).toMatch(/internet connection/);
+    expect(hubCalls.filter((u) => u.includes('/resolve/'))).toHaveLength(0);
   });
 });

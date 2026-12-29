@@ -11,7 +11,7 @@ It registers the device with Badgr, sends heartbeats, fetches paid jobs, runs th
 - Docker restarts it after a crash or reboot until you stop or remove it.
 - On Linux with an NVIDIA GPU it gets access to all GPUs.
 - It has network access. It reads `~/.badgr/connect` (read only) and a device token, writes a status folder and keeps a model cache in the `badgr-supplier-models` volume.
-- It downloads models from Hugging Face. It loads them with `trust_remote_code=True`, so code shipped in a model repository runs inside the container. Models are chosen by the worker's own settings, never by a job.
+- It downloads models from Hugging Face. It loads them with `trust_remote_code=False`, so no code shipped in a model repository is run. The default is chosen by GPU memory: Mistral 7B from 10 GB, otherwise Phi-3.5 Mini; Llama 3.1 8B from 16 GB when `HF_TOKEN` holds a token with access to it. Models are chosen by the worker's own settings, never by a job.
 
 ## Inspect, stop and remove
 

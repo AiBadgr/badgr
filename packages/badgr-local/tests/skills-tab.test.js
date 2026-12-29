@@ -58,9 +58,9 @@ afterEach(async () => {
 });
 
 describe('Tools tab', () => {
-  it('has its own tab, with the tools and the test box, and they are no longer in Settings', async () => {
+  it('has its own section on AI API, with the tools and the test box, and they are not in Settings', async () => {
     const html = await (await fetch(base + '/')).text();
-    expect(html).toContain("['capabilities', 'Tools']");
+    expect(html).toContain("{ id: 'tools', title: 'Tools', feature: 'skills'");
     expect(html).toContain("'Tools'");
     const skills = html.slice(html.indexOf('var SKILL_NAMES'), html.indexOf('function refresh'));
     for (const text of ['Web search', 'Web page reader', 'Community extensions', 'Test your tools', 'Run test', 'SearXNG']) expect(skills).toContain(text);
@@ -71,8 +71,9 @@ describe('Tools tab', () => {
 
   it('does not refresh itself while a test is being typed or run', async () => {
     const html = await (await fetch(base + '/')).text();
-    // Only the status pages refresh on a timer; Skills, Chat and the other settings pages never do.
-    expect(html).toContain("if (here === 'overview/summary' || here === 'workloads/models' || here === 'workloads/requests' || here === 'compute/computer' || here === 'settings/privacy') timer = setInterval(refresh, 4000);");
+    // Only the status sections refresh on a timer; Tools, Chat and Settings never do.
+    const sections = html.slice(html.indexOf('var SECTIONS'), html.indexOf('var SETTINGS'));
+    expect([...sections.matchAll(/id: '([a-z]+)'[^\n]*every: \d+/g)].map((m) => m[1])).toEqual(['models', 'usage', 'bench', 'computer', 'performance', 'hardware']);
   });
 });
 

@@ -213,6 +213,8 @@ Files: `packages/badgr-cli/src/credentials.js`, `packages/badgr-cli/src/commands
 
 ---
 
+`badgr launch` never runs on a connected node. Every form refuses it and launches nothing, except an app launch naming where to run (`--target local` or `--target cloud`); use `badgr run` or `badgr serve` with `--target <node>`. `run` and `serve` also refuse a `--target` with no name instead of using cloud capacity. `badgr node list --json` prints your nodes' names and state for Badgr Local.
+
 ### `badgr launch cline|claude|codex|opencode|commandcode|playwright "<task>"` — coding/testing workload shorthand
 
 The frictionless Phase 1 entry point: no source, no `--`, no image name, and no `--max-cost` required. Image and command are resolved automatically; the source always defaults to `.` (the current directory).

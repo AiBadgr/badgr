@@ -6,7 +6,7 @@ import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'node:url';
 
 const chalk = new Proxy({}, { get: () => (s) => s });
-const { parseSize, parseVmStat, detectDevice } = await import('../src/connect/hardware.js');
+const { parseSize, parseVmStat, detectDevice, withAllGpus } = await import('../src/connect/hardware.js');
 const { findExistingNodes, ensureIdentity, readIdentity } = await import('../src/connect/device.js');
 const runtime = await import('../src/connect/runtime.js');
 const { connectDevice } = await import('../src/connect/index.js');
@@ -28,6 +28,7 @@ function ctxFor(platform, extra = {}) {
     nativeDir: path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'native', 'macos'),
     now: () => 1_700_000_000_000,
     detectGpus: () => ({ vendor: null, gpus: [], driverVersion: null }),
+    listAdapters: async () => [],
     exec(file, args) {
       calls.push([file, ...args].join(' '));
       if (file === '/bin/launchctl') {
@@ -106,6 +107,12 @@ describe('hardware discovery', () => {
     expect(hw.memoryTotalBytes).toBeNull();
     expect(hw.memoryAvailableBytes).toBeNull();
     expect(hw.gpus[0]).toMatchObject({ vendor: 'amd', memoryKind: 'dedicated', memoryBytes: 8 * 1024 ** 3 });
+  });
+
+  it('names a GPU that nvidia-smi and rocm-smi cannot see', async () => {
+    const ctx = ctxFor('linux', { listAdapters: async () => [{ vendor: 'intel', name: 'Intel Arc A770', integrated: false, memoryTotalMb: 16384 }] });
+    const hw = await withAllGpus(ctx, detectDevice(ctx));
+    expect(hw.gpus).toEqual([{ vendor: 'intel', name: 'Intel Arc A770', cores: null, memoryKind: 'dedicated', memoryBytes: 16 * 1024 ** 3 }]);
   });
 
   it('keeps existing NVIDIA discovery for non-macOS hosts', () => {

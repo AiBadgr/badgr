@@ -11,35 +11,65 @@ local API address. The package has no runtime dependencies and needs Node 20.10 
 
 ## What it does
 
-The dashboard has five pages: **Overview** (the landing page), **Models**, **Tools**, **Playground** and **Settings**. Everything is automatic by default: hardware detection, runtime install, model choice and download, and tool selection. The user can open Badgr and start chatting; the other pages exist for visibility and control. Overview makes connecting an app the main action; the Playground is the built-in test chat. Compute stays built but hidden behind its feature flag. The table below lists what each part shows. Content from the earlier Overview, Requests and Settings pages was moved, not removed: connect-an-app, request history and the performance cards sit under Settings (API and keys, Request history), and runtime, logging, remote access, cloud backup and GPU connect sit under Settings, Advanced settings.
+Everything is automatic by default: hardware detection, runtime install, model choice and download, and tool selection. The pages exist for visibility and control.
+
+### Screens
+
+Three screens, one for each thing a person wants to do. This structure is fixed: a new function goes into a section of one of these, never onto a new page or a second navigation bar.
+
+| Screen | Main action | Sections, opened in place |
+|---|---|---|
+| **AI API** (opens first) | Chat with the model; connect an application | Models, Tools, API keys and usage |
+| **Benchmark** | Run benchmark, then use the recommended model | Advanced options (more models, choosing by hand), all measured settings, previous results, Share. Finished results replace the set-up form |
+| **Compute** | See this computer: GPU, memory and processor in use | Connected devices, Use your compute, Live model performance, Hardware compatibility; Cloud backup and Your GPU only when their features are on; Earn from spare compute |
+
+**Settings** is the gear button, a dialog over the current screen.
+
+Old addresses keep working and open the matching screen and section: `#overview` and `#ai-api/...` (AI API), `#workloads/models`, `#workloads/requests`, `#benchmark`, `#compute/...`, `#settings`. `badgr local` opens `#ai-api/playground` and `badgr benchmark` opens `#benchmark`.
+
+### Screen conventions
+
+- **Main action first.** Everything supporting it is closed until asked for. Technical settings (quantisation, KV cache, GPU layers) appear only inside a closed section.
+- **One home for each thing.** Apps, keys, models, tools and usage: AI API. Testing: Benchmark. Hardware and earning: Compute. Preferences: Settings.
+- **Only what works.** A feature that is off is left out; opened by an old address, it says it is turned off. No control that does nothing.
+- **Words.** The built-in conversation is **Chat**; what it can use are **Tools**.
+- **Buttons.** Solid blue for the main action, outlined (`act quiet`) for the rest, red outline for removal.
+- **Connected devices.** Listed from your Badgr account through `badgr node list --json`, only when you press the button; Badgr Local makes no account request on its own. Connecting, running and serving are shown as CLI commands; `--target` carries the node ID, never the display name. Private use (`badgr connect private`) and earning (`badgr connect supply`) are separate.
+- **One refresh at a time.** A section finishes loading before its next timed refresh, so a slow reply is still shown.
+- **States.** Loading shows "Loading…"; a section that cannot load shows the reason and **Try again**; an unreadable value says "Unavailable".
+- **Widths.** No screen scrolls sideways from 360 px up. `node tests/ui-layout.mjs` checks this and the three-screen structure.
+
+### What each part shows
 
 | View | Shows | Source |
 |---|---|---|
-| Overview (landing page) | "Your local AI is ready" with a Local AI card: the running model, the API address Badgr Local is actually listening on (with Copy) and the tools state (Automatic, Off, or Off for this model). **Connect an app** and **Try Playground** are the two actions. Below it, **Connect an app** tiles for Open WebUI, OpenClaw and Your own app, with other OpenAI-compatible apps under **More apps**. A tile opens a short guide on the same page: the real API address, a key you create there (shown once, never again; the guide says so), the steps for that app, and a note that a container or another computer cannot use `127.0.0.1` and needs "Allow other computers" in Settings. The Open WebUI and OpenClaw guides say Badgr has not tested those apps with Badgr Local; Badgr does not install or start them. **Your own app** shows curl, Python and JavaScript examples with the real address and model. Before a model is running the page shows the runtime status and first-run setup instead. A footer shows RAM, GPU and that local cost is $0 | `GET /api/overview`, `GET /api/settings`, `GET /api/capabilities`, `POST /api/clients` |
-| Machine and runtime detail (Settings and Models pages) | Device, OS, CPU, memory (total and available), GPU name, GPU memory total/used, GPU utilisation and temperature, Ollama health, installed and loaded models, model size and an estimated memory figure, start/stop/remove/test, the API endpoint with a copy button, the Badgr Local API keys and each key's request counts, backup inference status, and a Sign up link for becoming a compute provider | OS APIs, `nvidia-smi`, Ollama `/api/version` `/api/tags` `/api/ps` |
-| Playground | Chat with an installed model on this computer (multi-turn). Answers are shown as Markdown. A **Connect an app** button opens the Overview connect guides. The page says its purpose: test your local model and tools before connecting an app. Each answer shows its latency, first-token time and tok/s; the tools that ran, the source chips and any unlisted links sit under **Details**. Earlier turns are sent newest first and sized to the loaded model's own context window: a quarter of the window (at least 3,072 tokens) is kept free for the answer and the tools, the rest is history at an estimated 3 characters a token, and an older message is shortened to half that budget before it is dropped. If the runtime does not report the window, the limit is 40 messages and 24,000 characters. There are no Search or Research boxes: with Automatic tool selection on, the model uses the tools you turned on when they help, and the composer says `Skills: Automatic` (or `Skills: Off`). Each answer shows `Ns latency \| Ns first token \| N tok/s` from that answer's own measurements (a figure that was not measured is left out; tok/s is output tokens over the whole answer time), and **Details** holds what ran (`Searched the web`, `Read 3 pages`) and the source chips. The footer shows Local, RAM used and total, the GPU name or N/A, and cost, which is `$0.00` because Chat never uses the paid backup. A note appears only when search needs attention (not working, or the free hosted runs are used up). It needs no account | `POST /api/playground`, the same managed flow as the gateway |
-| Models | RAM, GPU and Storage tiles read from this computer; the current model with its quantisation, size, measured decode speed and runtime, and Stop; downloaded models with Start/Stop and Manage (test, remove); and models that fit this computer with Download. A **Your local AI setup** card sits under Current model (see "Task check and saved setup"), and the models that fit are listed for the task chosen there. Browse models opens the variant lookup. First-run setup and download progress show here | Same sources as the Overview row, plus `GET /api/model-recommendations` |
-| Settings (summary) | API status, the API address with Copy, API keys (Manage), the latest three requests with View history, runtime, hardware detection and model selection (both automatic), Tool permissions (Manage), Hosted fallback (the same switch as Hosted tools in Tools), and Paid cloud compute (always off until set up and approved in Cloud backup, shown only as a status when that feature is off) | `GET /api/overview`, `GET /api/requests`, `GET /api/settings` |
+| AI API | Whether it is running locally (no API usage charges), the active model with **Change**, and Chat. Before a model is running, first-run setup shows here instead | `GET /api/overview`, `GET /api/settings`, `GET /api/capabilities` |
+| Connect your applications | Buttons for OpenCode, Cline, OpenClaw, Open WebUI, Your own app and Other apps (the OpenCode and Cline guides show the `badgr local connect` command). A button opens a short guide on the same page: the real API address, a key you create there (shown once, never again; the guide says so), the steps for that app, and a note that a container or another computer cannot use `127.0.0.1` and needs "Allow other computers" in Settings. The Open WebUI and OpenClaw guides say Badgr has not tested those apps with Badgr Local; Badgr does not install or start them. **Your own app** shows curl, Python and JavaScript examples. **API address and keys** holds the address and copy-ready settings, request counts per key, and creating and revoking keys | `GET /api/overview`, `GET /api/clients`, `POST /api/clients` |
+| Compute | GPU, memory and processor use. **Hardware and compatibility** adds the monitor, which models fit, device, OS, CPU, memory, GPU details and runtime health. **Earn with your GPU** links to the provider page | OS APIs, `nvidia-smi`, Ollama `/api/version` `/api/tags` `/api/ps` |
+| Chat | Chat with an installed model on this computer (multi-turn). Answers are shown as Markdown. The page says its purpose: test your local model and tools before connecting an app. Each answer shows its latency, first-token time and tok/s; the tools that ran, the source chips and any unlisted links sit under **Details**. Earlier turns are sent newest first and sized to the loaded model's own context window: a quarter of the window (at least 3,072 tokens) is kept free for the answer and the tools, the rest is history at an estimated 3 characters a token, and an older message is shortened to half that budget before it is dropped. If the runtime does not report the window, the limit is 40 messages and 24,000 characters. There are no Search or Research boxes: with Automatic tool selection on, the model uses the tools you turned on when they help, and the composer says `Skills: Automatic` (or `Skills: Off`). Each answer shows `Ns latency \| Ns first token \| N tok/s` from that answer's own measurements (a figure that was not measured is left out; tok/s is output tokens over the whole answer time), and **Details** holds what ran (`Searched the web`, `Read 3 pages`) and the source chips. The footer shows Local, RAM used and total, the GPU name or N/A, and cost, which is `$0.00` because Chat never uses the paid backup. A note appears only when search needs attention (not working, or the free hosted runs are used up). It needs no account | `POST /api/playground`, the same managed flow as the gateway |
+| Models | The current model with its quantisation, size, measured decode speed and runtime, and Stop; downloaded models with Start/Stop and Manage (test, remove); and models that fit this computer with Download. A **Your local AI setup** card sits under Current model (see "Task check and saved setup"), and the models that fit are listed for the task chosen there. Browse models opens the variant lookup. First-run setup and download progress show here | Same sources as the Overview row, plus `GET /api/model-recommendations` |
+| Settings | Tool permissions (Manage, opens Tools), Hosted fallback (the same switch as Hosted tools in Tools), Paid cloud compute (only when cloud backup is on), runtime detail, request logging on/off and retention, remote access, and use from your other devices | `GET /api/overview`, `GET /api/settings`, `GET /api/relay` |
 | Tools | A top-level page. "Automatic tool selection" switch; Built-in tools (web search, web page reader) each with a real status (Ready, Not working, Checking or Off) and an On/Off switch that asks for the tool's permissions first; Installed tools ("No additional tools installed." when none); Optional capabilities (Hosted tools, Community extensions on Linux). Advanced settings, closed by default, holds the SearXNG address, the sites the page reader may open, the hosted tools address and sign-in, and "Test your tools", which runs a task you type with the tools that are on and reports which tool ran. The test runs on this computer only and never uses the paid backup | Local files in `~/.badgr-local` |
 | Local tools | Ten tools that work on this computer from the first launch (a new install has them on; an existing install keeps its own choices): **Ask your files** (`ask_files`) and **Search your notes** (`search_notes`) over one chosen folder; **Run code** (`run_code`, Python or JavaScript in an OS sandbox with no network and no view of your files); **List / Read / Write a file** (inside the folder only); **Read PDFs and scans** (`read_document`: `pdftotext`, and `pdftoppm` + `tesseract` for scans); **Calculator and units** (`calculator`); **Speech to text** (whisper.cpp) and **Text to speech** (Piper, espeak-ng or macOS `say`); **Understand images** (`describe_image`, only if the loaded model accepts images); **Query a database** (`query_database`, read-only SQLite, one SELECT); **Usage and cost monitor** (`usage_monitor`). The folder is Advanced settings, "Files folder" (default: `workspace` inside the Badgr Local folder). A path outside it, or through a link, is refused. Code is refused, never run unsandboxed, where the sandbox cannot be enforced (Linux with user namespaces only). Programs that must be installed separately (pdftotext, Tesseract, whisper.cpp and a model in `models/whisper`, an offline voice) show "Needs setup" with what to install; Badgr does not download them. |
 | Badgr hosted tools | Web search and page reading served from a shared Badgr service (Jarvoss), used only as the last-resort backup when local search or page reading fails. It is on by default and needs no approval; the service address is built in and a different address can be set under Advanced. Switch it off under Optional capabilities on the Tools page (or `hosted.enabled: false`) and nothing is ever sent; an explicit off is remembered. When it is used, the search words or page address leave this computer. A guest (no account) gets 5 free hosted runs shared across both tools; the sixth asks you to sign in. "Sign in with Badgr" opens your browser for the standard sign-in (PKCE, one-time state) and returns to this computer, so no token is typed; pasting an access token stays available as an alternative. A hosted outage never affects local inference, and local tools are always preferred. A research task is limited to a few hosted calls (3 by default) | `GET /api/hosted`, `POST /api/hosted/refresh`, `POST /api/hosted/sign-in`, `GET /oauth/callback`, `PUT`/`DELETE /api/hosted/account-token`; `hosted.json` (mode 0600) in `~/.badgr-local` |
-| Requests | Performance cards (hardware right now, speed by model), then time, client, model, status, latency, input/output tokens, time to first token and decode tokens per second (both measured at the gateway on streamed replies, otherwise shown as unavailable and never estimated), approximate overall tokens per second, error category, source, with filters by client (by key, so two keys with the same name stay separate), model and status | Gateway traffic only |
-| Settings | Ollama endpoint, API base URL, Badgr Local API key create/revoke, request logging on/off and retention, remote access opt-in, backup inference (Badgr Cloud or your own provider), and, only on hardware that qualifies, connecting the GPU to Badgr | Local files in `~/.badgr-local` |
+| Usage | Speed by model and totals, then time, client, model, status, latency, input/output tokens, time to first token and decode tokens per second (both measured at the gateway on streamed replies, otherwise shown as unavailable and never estimated), approximate overall tokens per second, error category, source, with filters by client (by key, so two keys with the same name stay separate), model and status | Gateway traffic only |
 
 A value that cannot be read is shown as "Unavailable", never as zero. A machine with no NVIDIA GPU shows no GPU.
 
 Memory "available" is what an app could use without swapping, not the operating system's "free" figure. On macOS that is free, inactive, speculative and purgeable pages from `vm_stat` (the plain "free" number is close to zero on a healthy Mac because macOS keeps unused memory as cache); on Linux it is `MemAvailable`. If it cannot be read, the plain free figure is shown.
+
+**Memory protection.** While Badgr Local runs, memory is read every 2 seconds, on macOS, Windows and Linux. After 3 low readings in a row you get a desktop notification (at most one every 5 minutes; on Linux it needs `notify-send`), and the dashboard lists up to 8 apps using at least 100 MB. Windows apps and Mac apps have a **Close** button: the app is asked to close (never forced), only when you click, and is reported closed only once the processes you were shown have exited. On Linux, and for Mac programs that are not apps, there is no button: close them yourself. No signal is ever sent. System and desktop processes, other users' processes, Badgr Local, what it started and the terminal or editor it runs in are never listed. If memory turns critical, Badgr Local also unloads its own model (built-in llama.cpp runtime only) and refuses to start one for 60 seconds (a forced start is allowed). Low and critical mean: the macOS memory pressure level (warning, critical); on Linux and Windows, available memory below 8% or 4% of RAM (critical is never less than 400 MB or more than 1.5 GB, low is twice that). Graphics card memory is not watched, a surge faster than about 6 seconds can still freeze the computer, and nothing is watched when Badgr Local is not running. Tested on Linux only, with simulated low-memory readings: the app list, Close and notifications have not run on a real Windows or macOS computer.
 
 ### Compare setups and share a result
 
 - **One setup per task.** `profile.json` keeps a Chat setup and a Coding setup separately (version 2: `{ version: 2, profiles: { chat, coding } }`). A file from before (a single profile) is read as that task's setup. A passing check replaces only its own task's setup. `GET /api/local-test?task=` returns that task's setup and a short summary of both.
 - **Try another setup.** After a check has passed, **Try another setup** offers at most one other model that fits this computer comfortably (`GET /api/local-test/alternative?task=`), with its quantisation and download size. Nothing downloads until you click **Download and test**, which uses the normal setup path. Badgr then runs the same check (`POST /api/local-test` with `compare: true`) and compares it with the saved setup of the same task and check version: more tasks passed wins, equal scores go to the higher measured speed (more than 5% faster), and an unavailable speed never wins. The better setup is saved and remembered; otherwise the earlier setup stays saved and remembered, and the page says which model is running now. It compares two setups on a small check. It does not claim the best possible setup.
 - **Share result.** **Share result** saves a PNG of the saved setup (`GET /api/local-test/share?task=` draws the SVG): computer, model, quantisation, runtime, checks passed, speed, first response, memory used (whole computer), date and check version, and the line "A small sample, not a benchmark. Speed alone does not show answer quality." Nothing is uploaded, and the image never holds a hostname, address, path, prompt or reply.
-- **Not built:** comparing with other people's results ("setups like yours", a leaderboard, uploading a result). That needs a server store, consent and privacy handling, a verified versus user-submitted split and enough comparable results. The saved setup already holds the check version, quantisation, runtime and hardware so a fair comparison is possible later.
+- **Not built for this check:** publishing or comparing a saved setup. Community comparison covers `badgr benchmark` results only (see Community benchmarks below).
 
 ### Use this computer from your other devices
 
-Settings, Advanced settings has **Use this computer from your other devices**. It is off by default, and while it is off Badgr Local makes no connection to Badgr and needs no account. Turn it on with your Badgr account API key (the same key the CLI uses). The key is kept in `relay.json` (mode 0600) and is never shown again. Badgr Local then connects **outbound only** to Badgr: it registers a relay-only computer on your account (`POST /v1/nodes/connect` with `relay_only`), sends the usual heartbeat, and long-polls `GET /v1/nodes/{id}/relay/next`. No router setting, open port or VPN is needed.
+Settings has **Use this computer from your other devices**. It is off by default, and while it is off Badgr Local makes no connection to Badgr and needs no account. Turn it on with your Badgr account API key (the same key the CLI uses). The key is kept in `relay.json` (mode 0600) and is never shown again. Badgr Local then connects **outbound only** to Badgr: it registers a relay-only computer on your account (`POST /v1/nodes/connect` with `relay_only`), sends the usual heartbeat, and long-polls `GET /v1/nodes/{id}/relay/next`. No router setting, open port or VPN is needed.
 
 From a phone or laptop, call Badgr with the same account key:
 
@@ -56,7 +86,7 @@ Not covered: a real internet round trip to a deployed Badgr (nothing is deployed
 
 ### Task check and saved setup
 
-The Models page asks "What do you want to do?" with two choices, **Chat** and **Coding** (saved as `task` in `settings.json`, default Chat). Images and video are not supported and the page says so. The choice decides which models are recommended: `GET /api/model-recommendations?task=chat|coding` uses the same hardware-fit planning as before, with a Qwen2.5-Coder list for Coding and an already downloaded model that fits listed first. With no `task` the answer is the same as before; an unknown `task` is refused (400).
+The Models section asks "What do you want to do?" with two choices, **Chat** and **Coding** (saved as `task` in `settings.json`, default Chat). Images and video are not supported and the page says so. The choice decides which models are recommended: `GET /api/model-recommendations?task=chat|coding` uses the same hardware-fit planning as before, with a Qwen2.5-Coder list for Coding and an already downloaded model that fits listed first. With no `task` the answer is the same as before; an unknown `task` is refused (400).
 
 **Run check** (`POST /api/local-test {task}`) runs a small fixed sample on the model that is running (nothing is downloaded, no backup or cloud call, cost $0, one check at a time, otherwise 409):
 
@@ -71,7 +101,7 @@ A check passes at 2 of 3. The same runs give first-response time (median), decod
 
 A passing check is saved as `profile.json` in the Badgr Local folder (mode 0600, written atomically) and the model is remembered through `lastWorkingModel`, so the next start restores it. It holds the task, model, quantisation, runtime, GPU name and memory, RAM, operating system and architecture, CPU model, the results, a `checkVersion` and the date. It holds no hostname, API key, prompt text, reply text or file path. A failed or not-run check never replaces a saved passing setup. If the GPU or the amount of RAM differs from the saved one, the card asks for a new check instead of showing the old numbers as current. `GET /api/local-test` returns the saved setup, the task and whether the coding check can run.
 
-**What it does not prove.** It is 3 tasks, not a benchmark. It shows a setup works for the task on this computer, not that it is the best setup, and not how good the model is overall. Nothing is uploaded and there is no leaderboard or comparison with other people's results. `checkVersion` changes whenever the tasks, prompts or passing rules change, so results from different versions are never to be treated as the same test.
+**What it does not prove.** It is 3 tasks, not a benchmark. It shows a setup works for the task on this computer, not that it is the best setup, and not how good the model is overall. Nothing from this check is uploaded or compared with other people's results. `checkVersion` changes whenever the tasks, prompts or passing rules change, so results from different versions are never to be treated as the same test.
 
 ### Performance
 
@@ -89,9 +119,23 @@ The Requests page (Workloads, Requests) opens with two Performance cards, built 
 
 "Speed by model" shows medians over your own finished requests that the local model answered. Backup (cloud) answers and failures are left out, so cloud speed never passes for local speed. Time to first token and decode speed come only from streamed requests, so a model that was only called without streaming shows them as Unavailable. Prefill (prompt processing) speed, tokens per watt and electricity cost are not shown: Ollama's OpenAI-compatible route does not report prefill time, and power is a live reading, not a per-request one.
 
+### Coding tools and local workloads
+
+`badgr local --uncensored` is `badgr local` with a different candidate list (`src/uncensored.js`): uncensored GGUF
+repositories from Hugging Face, ranked by `recommendModels` like the standard ones. Approval, setup, the Models screen and
+the API are shared. It restores only uncensored models and remembers them in `lastUncensoredModel`; a failed search shows
+the usual setup error. `badgr benchmark` and ordinary recommendations are unchanged.
+
+`badgr local connect <opencode|cline>` and `badgr local work [--opencode]` (`src/codingTools.js`, `src/workloads.js`) talk
+to the running gateway with a key created as `localOnly`. The gateway never gives such a key to the backup provider, hosted
+tools, Badgr capabilities or an Ollama `-cloud` model. Unattended OpenCode jobs run in their own folder with shell, web and
+outside-folder access denied, the folder passed with `--dir` and `PWD`, and parent-folder `opencode.json` files
+and Claude Code skills ignored. Python written by a model is checked only inside the offline sandbox. Reports are kept in
+`<config folder>/workloads/`. The benchmark task chosen with **Use this model** is remembered across restarts.
+
 ### Connecting an application
 
-The Overview shows the API endpoint (with a Copy button) and a connect guide per app, and Settings, API and keys keeps the full key list and how many Badgr Local API keys exist. Keys are created and revoked in Settings, shown once, and stored only as a hash. Applications such as OpenClaw or Open WebUI are launched on their own and connected by giving them the endpoint as their base URL and a Badgr Local API key as their API key. Badgr Local does not install or launch them for you. Requests are counted per key, not per name, so two keys called the same thing keep separate counts. The endpoint shown is the port Badgr Local is actually listening on (`--port`).
+**AI API** shows, under Connect your applications and API address and keys, the API endpoint (with a Copy button), a connect guide per app and the key list. Keys are created and revoked there, shown once, and stored only as a hash. Applications such as OpenClaw or Open WebUI are launched on their own and connected by giving them the endpoint as their base URL and a Badgr Local API key as their API key. Badgr Local does not install or launch them for you. Requests are counted per key, not per name, so two keys called the same thing keep separate counts. The endpoint shown is the port Badgr Local is actually listening on (`--port`).
 
 The endpoint is `http://127.0.0.1:11435/v1` by default (the port Badgr Local is listening on, set with `--port`). Send the key as `Authorization: Bearer bl_...`. Requests are answered by the local model and are free; the model name is one that Ollama has installed on this computer.
 
@@ -128,6 +172,24 @@ console.log(data.choices[0].message.content);
 
 Web search and page reading are automatic: an ordinary chat request needs no extra header. Set `x-badgr-capabilities: off` to get plain inference, or send your own `tools` to run your own tool calls (Badgr Local then runs none of its tools).
 
+## Benchmark screen
+
+Install, Benchmark, use the recommended model, then chat or code. The tab runs the same engine as `badgr benchmark`, so results and saved answers are shared with the command line.
+
+1. Pick 3, 5, 10 or 20 models and press **Show plan**, or **Choose models myself**.
+2. The plan lists the models, total download, disk needed and free, and estimated time. Nothing downloads until **Start benchmark**. The llama.cpp build and the scoring runtime are asked for separately.
+3. Progress and results update on the page. **Cancel** keeps finished answers. While it runs, chat and the local API answer 503 so the measurements stay fair.
+4. **Use this model** appears for each task a tested model does adequately: 2 of 3 coding checks, or half the reasoning or general questions. It loads the model, which Chat and the local API then use.
+5. **Save result image (PNG)** saves the same card the command line writes.
+
+## Community benchmarks
+
+- **Publish results** (Benchmark tab) previews the exact payload and sends it only on **Approve and publish**. Only fully tested models are included; only `hf.co/owner/repo` and library-style tags are accepted, and any model can be unticked before sending. No hostname, path, prompt, answer or error text is sent.
+- The service (`backend/community_benchmarks.py`, table `community_benchmarks`) accepts only allowlisted fields, limits publications per address (10 a day, closed if the limiter is down), returns the same result for a retry, and deletes with the token saved in `published.json`. Admins can remove a result with `DELETE /admin/api/benchmarks/{id}`.
+- `aibadgr.com/research` lists results; accuracy and speed are ranked only among results that ran the same tests. Each result page (noindex) shows the tested configuration. Results are community-reported.
+- Research articles are entries in `frontend/lib/researchArticles.ts`, reviewed by pull request, each with its sample size and method.
+- `BADGR_COMMUNITY_URL` (command line only) points publishing at another server for testing.
+
 ## `badgr benchmark`
 
 `badgr benchmark` (short form `badgr bench`, or `badgr-local benchmark` / `badgr-local bench`) recommends the best tested model, quantisation and context length on this computer for coding, reasoning and general use.
@@ -136,27 +198,44 @@ Web search and page reading are automatic: an ordinary chat request needs no ext
 badgr benchmark                 # asks before any download
 badgr benchmark --no-download   # installed models only
 badgr benchmark --fresh         # measure again instead of reusing saved answers
-badgr benchmark --max 10        # compare 10 models (up to 30)
+badgr benchmark --max 10        # benchmark up to 10 models (up to 30)
 badgr benchmark --select        # choose the models yourself
 badgr benchmark --yes           # approve downloads without asking
 ```
 
-In a terminal, without `--max`, `--select`, `--yes` or `--no-download`, it first asks how many models to compare: Quick 3 (default), Standard 10, Deep 20, or a custom choice.
+`--max <n>` is the number of models actually benchmarked, installed ones included (default 3). A model has to be downloaded to be measured; everything else is only ranked from metadata. There is no size menu.
 
 1. Detects hardware, free memory and runtimes (llama.cpp, and Ollama when it runs on this computer). Hosted `-cloud` and embedding Ollama models are left out.
-2. Screens up to `--max` models (default 3): installed ones first, then offered downloads. Installed models beyond `--max` are left out and mentioned. Before asking, it shows the download size and an estimated duration. Nothing downloads without approval: models, the llama.cpp build and the isolated Python runtime (about 14 MB, used for scoring and coding checks; no Python install) are each asked for.
+2. Screens up to `--max` models: installed ones first, then downloads for the rest. Installed models beyond `--max` are left out and mentioned. Before downloading it shows a benchmark plan (models to test, how many are fully tested, already installed, new downloads, total download, disk needed and free, estimated duration) and asks `Continue? [Y/n]`: Enter approves what the plan lists, and a cancelled or unanswerable question is a no. Without a terminal nothing is downloaded unless `--yes`. Downloads that would not fit on disk together are left out, keeping 2 GB spare; a `--select` choice that does not fit is refused. The llama.cpp build and the isolated Python runtime (about 14 MB, used for scoring and coding checks; no Python install) are asked for separately, default no.
    - Candidates come from the public Hugging Face GGUF listing (trending and most liked, plus coding and reasoning filters). No model names are built in, so a new model needs no release.
-   - Left out: gated or private repositories, behaviour-modified (uncensored, abliterated), adapter, embedding and non-chat models, split files, architectures this llama.cpp build does not name, and files that do not fit free memory or disk. Each model also has a time limit worked out from the run size and the hardware: a run aims at about 10 minutes (up to 3 models), 25 (up to 10) or 45 (more), downloads not counted. The limit is at most 22 minutes and never below the time for a half-gigabyte file, so slow computers are still offered something and may run past the target. With `--select` there is no run target. There is no fixed download size ceiling. Quantisations considered: Q4_K_M, Q4_K_S, Q4_0, Q3_K_M.
-   - Repositories of the same model are grouped, and groups are ordered out of 100: published benchmark scores 30, hardware fit 25, Hugging Face downloads 20, task fit 15, age and likes 10. These weights are starting points and have not been validated against benchmark outcomes.
-   - Published scores are the `evalResults` on the original model's page: self-reported, compared only between shortlisted models on the same dataset and task, higher taken as better. A model with none is scored in the middle. A model from another family is preferred when it scores within 10 points.
+   - Left out: gated or private repositories, behaviour-modified (uncensored, abliterated), adapter, embedding and non-chat models, split files, architectures this llama.cpp build does not name, and files that do not fit free memory or disk. Each model also has a time limit worked out from the run size and the hardware: a run aims at about 10 minutes (up to 3 models), 25 (up to 10) or 45 (more), downloads not counted. The limit is at most 22 minutes and never below the time for a 1.3 GB file (about a 2B model), so slow computers run well past the target instead of being offered models too small to use. Models under 1.5B parameters are offered only when nothing larger fits. With `--select` there is no run target. There is no fixed download size ceiling. Quantisations considered: Q4_K_M, Q4_K_S, Q4_0, Q3_K_M.
+   - **Very little memory.** When that choice offers fewer than 3 models, a second search adds small text chat models, ranked by downloads and size. Each is tried with the usual quantisations, then smaller ones (Q3_K_S down to IQ2_XS), then at a 2048-token context, where a tight fit is accepted. Ordinary Badgr Local recommendations use the same search when no usual model fits (not in uncensored mode), and `badgr launch <model>` without a quantisation takes the largest file of that model that fits. Nothing downloads without approval.
+   - **Shorter context.** An installed or offered llama.cpp model that does not fit at 4096 tokens is evaluated at 2048 and its result says so; its settings are not optimised. Installed models that cannot run at all do not stop the search.
+   - **Nothing fits.** The message names the least demanding model found, what it needs and how much more memory that is.
+   - A run that completes no model leaves the previous results in place. So does a run without accuracy scoring when the saved results have it.
+   - Re-uploads and quantisations of the same model are grouped by name (a fine-tune that is tagged with its parent stays its own model). Of several models with the same architecture and size (retrains or renamed copies) one is offered. At most 2 models of one family are offered while at least 3 candidates remain; a family is the model file's architecture (`qwen3.5` counts as Qwen), or the name where the architecture is `llama`. Groups are ordered out of 100: published benchmark scores 30, hardware fit 25, Hugging Face downloads 20, task fit 15, age and likes 10. These weights are starting points and have not been validated against benchmark outcomes.
+   - Published scores are the `evalResults` on the original model's page: self-reported, compared only between shortlisted models on the same dataset and task, higher taken as better. A model with none is scored in the middle. A model from a family not yet offered is preferred when it scores within 10 points.
    - One candidate each for general use, coding, reasoning and lightweight, then a second round. Each is shown with the reason it was picked, and is not called best until measured.
    - Offline, or when the listing cannot be read, only installed models are tested.
    - `badgr local` first-run setup and the dashboard suggestions still use their own short list; only `badgr benchmark` discovers models.
 3. Screens every candidate on 3 items each of GSM8K, MMLU and IFEval plus the 3 basic coding checks, then runs the full 10 items each for the best 2 (up to 3 screened), 3 (4 to 10) or 5 (11 or more).
-4. For the winner only, and only when more than 3 models were run: compares one other quantisation (llama.cpp models from Hugging Face, asked first), and for each recommended llama.cpp model checks whether a 16384 or 8192 token context fits and loads.
-5. Recommends per task from completed results only. Screened-only, skipped, failed and cancelled results are listed unranked. A gap of two items or fewer is reported as too close to separate.
-6. Saves `benchmark.json` after every configuration, and `benchmark-card.svg` and `benchmark-card.html` (open it to save a PNG). Sharing is manual; nothing is uploaded.
+4. For the winner only, when more than 3 models were run and fewer than `--max`: compares one other quantisation (llama.cpp models from Hugging Face, asked first), and for each recommended llama.cpp model checks whether a 16384 or 8192 token context fits and loads.
+5. Recommends per task from completed results that do the task adequately (2 of 3 coding checks, half of the reasoning or general questions). Screened-only, skipped, failed and cancelled results are listed unranked. A gap of two items or fewer is reported as too close to separate.
+6. Then offers to **optimise the winners** (llama.cpp only), with a rough time, default yes; declining keeps the behaviour above. The same downloaded weights are loaded with one setting changed at a time: context 16384, 32768 and 131072 (those the model was trained for and that fit), KV cache `q8_0` and, only if that was kept, `q4_0`, all layers on the GPU and (mixture-of-experts only) expert weights on the CPU where an NVIDIA GPU cannot hold the model, then batch 1024. **Every setting answers the same short-screen questions** and a prompt filling 60% of its context. A setting is rejected if it answers fewer questions right than the defaults or forgets the long prompt. A longer context must keep 70% of writing speed (one that would take over 90 seconds to read is left untested); a KV cache type must save 10% memory or gain 10% speed; a GPU split must write 10% faster; a batch size must read the prompt 10% faster. Only settings measured exactly as written are saved: coding gets the kept settings, reasoning and general use the settings measured at the largest context up to 32768. No new setting starts after 20 minutes. Every attempt is cached and saved under `configurations`, the choices under `optimised`, and **Use this model** starts the model with them. The Benchmark tab and report show the figures against the defaults, and the monitor shows the settings now running. Multi-GPU splitting and Ollama settings are not optimised.
+   A fully tested model also shows **correct answers per minute**: its right GSM8K, MMLU and IFEval answers divided by the time all those answers took, from request to last token. Model loading and the coding checks are not timed. It is reported only; ranking and recommendations still use accuracy first. Each result in `benchmark.json` records `correctPerMinute`, `runtimeVersion` and `modelDigest` (the model file's SHA-256, or Ollama's digest) so a run can be repeated.
+
+   **Memory estimates** use the context cache worked out from the model file's own layer and head counts, and the file size where the header does not give them. A result row records `estimatedBytes` and `estimateFrom` beside the measured peak memory. Only measured figures show that a model ran.
+
+   **Also measured:** prompt reading speed (as llama.cpp reports it) and, for each setting tried, correct answers per minute. In any run, another quantisation of the winner can be offered; it is a separate download that is asked for. With `--yes` it is only taken when `--max` has room for it. Where an NVIDIA GPU cannot hold a model, all, three quarters and half of its layers on the GPU are tried.
+
+   **Comparison and history:** the Benchmark screen shows every model and setting side by side, and marks the best measured setup for each task. Every run is kept in `benchmark-history.json` (the newest 50); runs made with another test version are marked as not comparable. The task a model was chosen for is kept in `benchmark-use.json`, so its tested settings still apply after a restart.
+
+   The GGUF reader is adapted from the [speccy88/badgr](https://github.com/speccy88/badgr) fork (Apache-2.0).
+
+7. Saves `benchmark.json` after every configuration, and `benchmark-card.svg` and `benchmark-card.html` (open it to save a PNG). Sharing is manual; nothing is uploaded.
    The card is a portrait image (1080 wide, at least 1350 tall, taller with more models) showing CPU, GPU, RAM, VRAM, the best model, the coding, reasoning, general and fastest winners, every compared model (fully tested, screened only, not tested) and the run time, with one line pointing NVIDIA-on-Linux owners to aibadgr.com/earn. Anything not measured reads "Unavailable".
+
+**When memory changes during a run.** Free memory is read again before screening, before loading and before each full evaluation; critical memory pressure also holds a model back. A model that does not fit then is tried again after the others. If the memory it needs was free earlier in the same run, Badgr waits for it, at most 3 minutes for the whole run. If nothing could be screened, it looks again for smaller models that fit what is free now and asks before downloading. A finalist that cannot finish stays "screened only" and the next screened model takes its place. Finished answers are read from the cache without loading the model. In `benchmark.json`, earlier completed results (same hardware and test versions) stay for models this run could not finish, marked `earlier`. When a model still did not run, the report names the apps using the most memory. Badgr closes none of them, and `--yes` only approves downloads.
 
 If a model cannot be unloaded, the run stops rather than loading another beside it.
 
@@ -227,6 +306,35 @@ The control panel shows the machine and hardware, loaded models with fit, reques
 model) and backup cost, and the backup state and spend against your limit. Cloud workloads, deployments and billing stay in
 the Badgr dashboard, which the panel links to.
 
+## Hardware and GPU runtimes
+
+Badgr Local lists every GPU (NVIDIA, AMD, Intel, Apple, built-in graphics) from `/sys/class/drm` on Linux, the display
+registry on Windows, `system_profiler` on macOS and `nvidia-smi`. **Detected is not the same as used:** a GPU counts only
+when the installed `llama-server` lists it (`--list-devices`). The panel, `badgr local serve` and `badgr bench` say what a
+model runs on and name any GPU that is not used.
+
+| Computer | Runtime Badgr installs | Falls back to |
+|---|---|---|
+| Apple silicon, Intel Mac | macOS build with Metal | CPU |
+| Windows, NVIDIA (driver 551.61 or newer) | CUDA 12.4 (about 770 MB, only when approved) | Vulkan, then CPU |
+| Windows, AMD, Intel or other NVIDIA | Vulkan | CPU |
+| Linux x64 and arm64, any GPU | Vulkan | CPU |
+| No GPU, Windows on Arm without a usable GPU | CPU | |
+
+- The CPU build stays installed. A GPU build sits beside it (`runtime-vulkan/`, `runtime-cuda/`), so an existing CPU-only
+  install is upgraded at the next launch and can always fall back. Every download is pinned by SHA-256.
+- If a model fails to start on the GPU and then starts on the CPU, the CPU is used and the reason is shown.
+- A llama.cpp you installed yourself, or set with `BADGR_LLAMA_SERVER`, is used as it is (CUDA, ROCm, HIP, SYCL or Vulkan).
+- With both a graphics card and built-in graphics, only the card is used.
+
+Not supported:
+
+- No pinned CUDA build for Linux, and no pinned ROCm or HIP build. Those computers use Vulkan.
+- Linux needs a Vulkan driver (`libvulkan1` with `mesa-vulkan-drivers`, or the NVIDIA driver). Without it models run on the CPU.
+- Windows Subsystem for Linux and containers usually expose no Vulkan GPU, so models run on the CPU.
+- On the very first run, before any runtime is installed, the suggested model is sized from system memory.
+- Published community benchmarks record AMD and Intel GPUs by name, with accelerator `none`.
+
 ## Local inference versus cloud
 
 Local inference runs on the customer's hardware through Ollama. It does not create a Badgr Job, a deployment, a
@@ -241,7 +349,8 @@ machine: Linux, an NVIDIA GPU (`nvidia-smi`), a running Docker daemon, an NVIDIA
 CLI (found by running `badgr --help`; the CLI has no `--version` flag). "Connect" runs the existing `badgr node connect --name <host>`; "Disconnect" runs `badgr node disconnect
 <node_id>` (the id is validated). Registration status and heartbeats live in the cloud account and are shown in
 My GPUs, so Badgr Local reports them as unavailable instead of guessing. A Mac or any machine without an NVIDIA GPU
-can run local CPU or Apple-silicon inference but is never offered BYO registration.
+can run local inference (on its own GPU where supported) but is not offered BYO registration here. A GPU the worker
+cannot use is still named, in the panel and by `badgr node connect`.
 
 ## Capabilities, web search and backup model
 
@@ -250,13 +359,13 @@ Ollama described above, including streaming, `tools`, `tool_choice` and tool-cal
 its tools: Badgr Local never runs a tool call that an application's model makes.
 
 With Automatic tool selection on (the default, see below) an ordinary request is Badgr-managed with no header. With it off, a request becomes Badgr-managed only if the caller sends the header `x-badgr-capabilities: on` (and has turned a
-capability on in the Tools page) or names the model `badgr-backup`. A managed request answers in one piece (a streaming
+capability on in the Tools section) or names the model `badgr-backup`. A managed request answers in one piece (a streaming
 client receives a single chunk and `[DONE]`). Sending your own `tools` together with the header is refused with
 `capabilities_conflict`, and the header with nothing turned on returns `409`.
 
 ### Automatic mode
 
-The Tools page has an **Automatic tool selection** switch (setting `automaticCapabilities`). A brand-new install has it on, with the
+The Tools section has an **Automatic tool selection** switch (setting `automaticCapabilities`). A brand-new install has it on, with the
 built-in Web search and Web page reader on, and the hosted web search and page reader on as the backup; switch any off at any time (a switch you turn off is not turned back on). An existing install keeps the capabilities it already enabled, and gets the page reader and hosted backup on by itself unless you switched them off. With it on, an ordinary `/v1/chat/completions` request needs no header: the model is offered the capabilities
 you already enabled (each with its granted permissions) and decides whether to use one, within the same bounded tool loop. Chat follows the same policy.
 
@@ -282,7 +391,7 @@ A capability is `{ id, description, inputSchema, permissions, execute(args, ctx)
 
 What the runtime enforces, whatever a capability claims:
 
-- Off until you turn it on in the Tools page. Turning it on records the permissions you saw. A capability that declares
+- Off until you turn it on in the Tools section. Turning it on records the permissions you saw. A capability that declares
   a permission outside `KNOWN_PERMISSIONS` (today only `network:http`) cannot be registered.
 - Arguments are checked against the schema first; unknown fields are rejected.
 - The handler receives only the services its granted permissions name. `network:http` gives `ctx.http.get`, which
@@ -293,7 +402,7 @@ What the runtime enforces, whatever a capability claims:
   arguments) count as a failure.
 
 Community extensions are off by default. To use one, copy its `.mjs` file (one self-contained file) into
-`~/.badgr-local/extensions/`, turn on "Allow installed extensions" in the Tools page and restart, then turn the capability on.
+`~/.badgr-local/extensions/`, turn on "Allow installed extensions" in the Tools section and restart, then turn the capability on.
 An extension is never imported into the Badgr Local process. Each call runs in a separate child process under Node's
 permission model: it can read only its own file, cannot write files, start programs, create workers or load addons, starts
 with an empty environment and a 64 MB memory limit, cannot see Badgr Local's keys or memory, and is killed when it takes
@@ -319,7 +428,7 @@ virtual environment) and starts it on a free loopback port with JSON output on. 
 search (then Jarvoss) until it is ready, and the status line says it is still setting up. On every later launch Badgr Local checks
 that it is installed and answering, and installs or starts it again if not. It needs `git` and Python 3.10 or newer; without them the
 status says what is missing, search keeps working through the next options, and the next launch tries again. Set `BADGR_LOCAL_SEARXNG=off`
-to skip it. Setting your own address in the Tools page (Advanced settings; its `settings.yml` must list `json` under `search.formats`)
+to skip it. Setting your own address in the Tools section (Advanced settings; its `settings.yml` must list `json` under `search.formats`)
 uses your server instead.
 
 `web_read_page` is on by default and reads one page as text. It may open only sites you list for it plus URLs returned by
@@ -431,7 +540,7 @@ be started. A failed start left the user to choose a smaller model.
    smaller model cannot fix them. "Try again" starts the job again.
 
 **Memory model** (`memoryBudget`, `planModel`): the budget is the memory *available* now (free plus reclaimable pages on macOS
-and Linux), minus a reserve for the operating system and other apps (1.5 GB, or 10% of the machine up to 6 GB). On Apple silicon it is
+and Linux), minus a reserve for the operating system and other apps (10% of the machine, from 1 GB to 6 GB). On Apple silicon it is
 also capped at 75% of the machine. On an NVIDIA computer the card counts only if the installed `llama-server` can use it (it is asked: `--list-devices`); then the budget is the larger of free VRAM (less 0.5 GB) and available RAM, otherwise RAM alone, because a CPU build runs in RAM. A model needs its weights, the context cache and runtime overhead to fit. The check runs before
 every load, a model downloaded earlier included (`LlamaCppRuntime.load`, `badgr launch`). It is refused with a plain message unless
 an advanced user forces it (`{"force": true}` on `POST /api/models/<name>/load`, `--force` on `badgr launch`).
@@ -460,7 +569,7 @@ Plain Ollama names such as `qwen3:8b` keep using Ollama exactly as before; `--ru
 
 - **Runtime:** Badgr Local reuses an installed `llama-server` (`BADGR_LLAMA_SERVER`, a copy it installed earlier, then PATH and
   Homebrew). It downloads one only from a build pinned with its SHA-256 (`src/llamaBinary.js`, llama.cpp b13000: macOS arm64 and x64, Linux x64 and
-  arm64, Windows x64 CPU); a mismatch is discarded. NVIDIA CUDA builds are not pinned.
+  arm64, Windows x64 and arm64, plus the GPU builds listed under Hardware support); a mismatch is discarded.
 - **Context size:** chosen per computer by `planModel` (`src/modelVariants.js`): the largest of 16384, 8192, 4096 or 2048 tokens whose estimated memory fits comfortably, passed as `-c` with `-np 1` (one request at a time, so no memory goes to idle slots). Without `-c` the model's whole training window is reserved (262144 tokens for Qwen3-2507), which needs tens of GB and gets the process killed. The estimate covers the weights, the context cache and llama.cpp's own buffers.
 - **Private server:** llama-server listens on 127.0.0.1 on a random port and needs a random key only Badgr Local knows. llama.cpp's own
   agent tools are never enabled; Badgr's capability engine is the only tool runner.
@@ -476,3 +585,10 @@ Plain Ollama names such as `qwen3:8b` keep using Ollama exactly as before; `--ru
 ### First run and search failures
 
 First-run setup asks no questions. It shows a short progress list (computer checked, local model started, search and tools ready only after they were checked) and an Open Chat button, with the line: Your AI runs locally. Web searches use an internet service. You can change this in Settings. If every search service fails, the answer shows "I couldn't search the web right now." with Try again and Details; Details stay hidden until clicked.
+
+## First launch, monitor and `badgr benchmark` in the app
+
+- A first launch **downloads nothing by itself**. It names the model it suggests and its size, and waits for **Download and start**; the page also offers to compare models first. A model already on disk still starts by itself.
+- **Monitor** (Compute, under Live model performance, refreshed while open; the status at the top right opens Compute): generation and prompt-reading speed, context used, last request latency, CPU, RAM, GPU, VRAM and the most likely bottleneck.
+- `badgr benchmark` in a desktop terminal opens the Benchmark screen with its stages (find, approve, test, optimise, results); the terminal can answer the same questions. Pipes, CI, `--yes` and `--no-open` stay in the terminal.
+- If a newly chosen model does not start, the one that was running is started again.

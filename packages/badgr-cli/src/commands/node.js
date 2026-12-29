@@ -9,6 +9,7 @@ import { makeContext } from '../connect/context.js';
 import { ensureIdentity, findExistingNodes } from '../connect/device.js';
 import { connectDevice } from '../connect/index.js';
 import { detectGpus } from '../gpuDoctor/gpuInfo.js';
+import { listAdapters } from '../sharedGpuDetect.js';
 
 /**
  * badgr node connect [--name <name>]
@@ -180,7 +181,10 @@ export async function nodeCommand(config, args, chalk, ctx = makeContext()) {
       + `docker=${hardware.docker} platform=${hardware.platform}`,
     ));
     if (!hardware.gpu_count) {
-      console.log(chalk.yellow('\n  No GPU detected (nvidia-smi and rocm-smi both not found or returned nothing).'));
+      const found = await (ctx.listAdapters || listAdapters)(ctx.platform);
+      console.log(chalk.yellow(found.length
+        ? `\n  GPU detected: ${found.map((g) => g.name).join(', ')}. The GPU worker cannot use it: nvidia-smi and rocm-smi both not found or returned nothing.`
+        : '\n  No GPU detected (nvidia-smi and rocm-smi both not found or returned nothing).'));
       console.log(chalk.dim('  BYO GPU currently supports Linux + NVIDIA or AMD/ROCm.\n'));
     }
     if (!hardware.docker) {
@@ -238,6 +242,11 @@ export async function nodeCommand(config, args, chalk, ctx = makeContext()) {
     } catch (err) {
       console.error(chalk.red(`\n  ✗ Failed to list nodes: ${err.message}\n`));
       process.exit(1);
+    }
+    if (rest.includes('--json')) {
+      // Read by Badgr Local's "Connected devices": names and state only.
+      console.log(JSON.stringify({ nodes: nodes.map((n) => ({ nodeId: n.node_id, name: n.name, gpu: n.hardware?.gpu_model ?? null, gpuCount: n.hardware?.gpu_count ?? 0, online: Boolean(n.online), visibility: n.visibility ?? null })) }));
+      return;
     }
     if (!nodes.length) {
       console.log(chalk.dim('\n  No connected nodes. Run `badgr node connect` on a machine with an NVIDIA or AMD/ROCm GPU.\n'));
