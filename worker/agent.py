@@ -214,8 +214,9 @@ def load_model():
         log(f"Model loaded successfully: {MODEL_NAME} on {device}")
         
     except Exception as e:
+        # Never fall back to dummy mode: an echoed prompt would be submitted as a successful paid job.
         log(f"Error loading model: {e}")
-        log("Falling back to dummy mode")
+        raise
 
 
 def run_model(prompt: str, max_tokens: int = 256, temperature: Optional[float] = None, top_p: Optional[float] = None) -> str:
@@ -231,9 +232,11 @@ def run_model(prompt: str, max_tokens: int = 256, temperature: Optional[float] =
         temperature: Temperature parameter (optional, defaults to 0.7)
         top_p: Top-p (nucleus sampling) parameter (optional, defaults to 0.95)
     """
-    if MODEL_NAME == "dummy" or _model is None:
-        # Dummy mode - just echo the prompt
+    if MODEL_NAME == "dummy":
+        # Dummy mode, only when asked for by name - just echo the prompt
         return f"echo: {prompt}"
+    if _model is None:
+        raise RuntimeError("No model is loaded")
     
     try:
         import torch
@@ -703,7 +706,11 @@ def main():
     
     # Load model (if not dummy mode) - after registration so worker is visible
     log("Starting model loading...")
-    load_model()
+    try:
+        load_model()
+    except Exception:
+        log("This device cannot run the model, so it will not take any jobs. Exiting.")
+        sys.exit(1)
     
     if os.environ.get("BADGR_WORKER_TOKEN_FILE"):
         serve_jobs(None)

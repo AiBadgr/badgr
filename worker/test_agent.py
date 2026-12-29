@@ -77,3 +77,19 @@ def test_managed_worker_polls_without_redis(monkeypatch, tmp_path):
     with pytest.raises(KeyboardInterrupt):
         agent.serve_jobs(None)
     assert events == [False, "fetch"]
+
+
+def test_model_load_failure_never_becomes_an_echoed_result(monkeypatch):
+    monkeypatch.setattr(agent, "MODEL_NAME", "org/model")
+    monkeypatch.setattr(agent, "_model", None)
+    with pytest.raises(RuntimeError):
+        agent.run_model("customer prompt")
+
+    monkeypatch.setattr(agent, "check_backend_connectivity", lambda: True)
+    monkeypatch.setattr(agent, "register_worker", lambda: True)
+    monkeypatch.setattr(agent, "load_model", Mock(side_effect=OSError("gated repo")))
+    serve = Mock()
+    monkeypatch.setattr(agent, "serve_jobs", serve)
+    with pytest.raises(SystemExit):
+        agent.main()
+    serve.assert_not_called()

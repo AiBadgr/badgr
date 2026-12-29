@@ -6,7 +6,7 @@ Docker Hub images of `michaelmanleyx/aibadgr-worker` pushed before December 2026
 
 ## What it does
 
-It registers the device with Badgr, sends heartbeats, fetches paid jobs, runs them with a language model and returns the result. Job prompts and results are not written to its log.
+It registers the device with Badgr, sends heartbeats, fetches paid jobs, runs them with a language model and returns the result. If the model cannot load it takes no jobs. Job prompts and results are not written to its log.
 
 - Docker restarts it after a crash or reboot until you stop or remove it.
 - On Linux with an NVIDIA GPU it gets access to all GPUs.
